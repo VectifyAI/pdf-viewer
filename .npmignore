@@ -2,10 +2,12 @@ src/
 test/
 e2e/
 .storybook/
+storybook-static/
 scripts/
 docs/
 .github/
 .changeset/
+node_modules/
 *.config.ts
 *.config.mjs
 biome.json
@@ -14,3 +16,4 @@ playwright.config.ts
 vitest.config.ts
 tsdown.config.ts
 .gitignore
+pnpm-lock.yaml
