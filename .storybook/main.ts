@@ -7,6 +7,10 @@ const config: StorybookConfig = {
     options: {},
   },
   addons: [],
+  // Serve the pdf.js worker and the fixture PDF from `/`. The worker is
+  // consumer-supplied at runtime (peer-dep model); we copy a build-time fresh
+  // copy here so stories load instantly without a postinstall step.
+  staticDirs: ["./public"],
   typescript: {
     check: false,
   },

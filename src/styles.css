@@ -1,1 +1,24 @@
-/* placeholder — P1 fills in pdfjs-dist/web/pdf_viewer.css import + overrides */
+/* Pull in pdf.js's official viewer styles. tsdown's `css.inject` keeps an
+   `import "./styles.css"` declaration at the top of dist/index.mjs so consumers
+   don't need a separate CSS import. */
+@import "pdfjs-dist/web/pdf_viewer.css";
+
+/*
+ * `PDFViewer` requires its container to be absolutely positioned (it asserts
+ * this in its constructor). The container holds the scroll viewport; the child
+ * `.pdfViewer` element is the layout root for individual pages.
+ */
+.pdfv-container {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  /* Pages are rendered with white-ish chrome; give the gutter a neutral fill so
+     the viewer sits well on any host background. */
+  background-color: var(--pdfv-background, rgb(240 240 240));
+}
+
+/* Allow consumers to tint highlight overlays without forking CSS. P3 adds the
+   `.pdfv-highlight` class itself; the variable is reserved here. */
+:where(.pdfv-highlight) {
+  background-color: var(--pdfv-highlight-color, rgb(147 197 253 / 0.5));
+}

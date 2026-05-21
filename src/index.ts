@@ -1,3 +1,6 @@
 import "./styles.css";
 
-export type Placeholder = unknown;
+export { PdfDownloadError } from "./lib/errors";
+export { configurePdfWorker } from "./lib/worker";
+export { PdfViewer } from "./pdf-viewer";
+export type { PdfViewerProps } from "./types";
