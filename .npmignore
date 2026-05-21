@@ -1,0 +1,16 @@
+src/
+test/
+e2e/
+.storybook/
+scripts/
+docs/
+.github/
+.changeset/
+*.config.ts
+*.config.mjs
+biome.json
+tsconfig.json
+playwright.config.ts
+vitest.config.ts
+tsdown.config.ts
+.gitignore
