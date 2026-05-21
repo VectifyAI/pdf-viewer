@@ -31,10 +31,17 @@ interface PdfCanvasHostProps {
   className?: string;
   /**
    * Bubbles the constructed `PDFViewer` instance up to the parent so the parent
-   * can await its `firstPagePromise` / read `pagesCount`. Phase 1 only needs
-   * read access; P2 will turn this into the imperative handle.
+   * can drive page navigation, expose imperative handles, etc. Called exactly
+   * once per mount, synchronously inside the mount effect.
    */
   onViewerReady?: (viewer: PDFViewer) => void;
+  /**
+   * Optional container `scroll` listener. Wired directly to the scrollable
+   * container that pdf.js virtualizes inside; we forward `scrollTop` raw so
+   * the parent can decide on debouncing strategy. pdf.js's own page tracking
+   * runs off `watchScroll`, so this is purely a consumer-facing signal.
+   */
+  onScroll?: (offset: number) => void;
 }
 
 /**
@@ -54,9 +61,16 @@ export function PdfCanvasHost({
   renderAnnotationLayer,
   className,
   onViewerReady,
+  onScroll,
 }: PdfCanvasHostProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
+  // Latest-callback refs so we can attach stable listeners that always invoke
+  // the most recent closure without re-binding (StrictMode-safe).
+  const onViewerReadyRef = useRef(onViewerReady);
+  onViewerReadyRef.current = onViewerReady;
+  const onScrollRef = useRef(onScroll);
+  onScrollRef.current = onScroll;
 
   useMountEffect(() => {
     const container = containerRef.current;
@@ -83,9 +97,15 @@ export function PdfCanvasHost({
     pdfViewer.setDocument(pdfDocument);
     linkService.setDocument(pdfDocument, null);
 
-    onViewerReady?.(pdfViewer);
+    onViewerReadyRef.current?.(pdfViewer);
+
+    const handleScroll = () => {
+      onScrollRef.current?.(container.scrollTop);
+    };
+    container.addEventListener("scroll", handleScroll, { passive: true });
 
     return () => {
+      container.removeEventListener("scroll", handleScroll);
       pdfViewer.cleanup();
     };
   });

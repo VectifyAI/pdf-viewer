@@ -1,29 +1,40 @@
 import { getDocument, type PDFDocumentProxy } from "pdfjs-dist";
-import { useState } from "react";
+import type { PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
+import { useImperativeHandle, useRef, useState } from "react";
 
 import { PdfCanvasHost } from "./components/pdf-canvas-host";
+import { useControlledPage } from "./hooks/use-controlled-page";
 import { useMountEffect } from "./hooks/use-mount-effect";
 import { PdfDownloadError } from "./lib/errors";
+import { isDevEnv } from "./lib/is-dev-env";
 import type { PdfViewerProps } from "./types";
 
 const CONTAINER_BASE_CLASS = "pdfv-container";
 
 /**
- * Phase 1 entry point. Renders a single PDF document loaded over HTTP via
- * pdf.js's `getDocument`, scoped to one `url`. Higher-level concerns —
- * controlled pages, imperative handle, highlights, toolbar — arrive in
- * subsequent phases.
+ * Public entry point. Renders a single PDF document loaded over HTTP via
+ * pdf.js's `getDocument`, scoped to one `url`. P2 adds three-mode page
+ * control (uncontrolled / controlled / imperative); higher-level concerns —
+ * highlights, toolbar, performance budgets — arrive in subsequent phases.
  */
 export function PdfViewer(props: PdfViewerProps) {
   if (!props.url) {
-    // No URL → render an empty, stable container. Avoids mounting pdf.js with
-    // nothing to load.
-    return <div className={[CONTAINER_BASE_CLASS, props.className].filter(Boolean).join(" ")} />;
+    // No URL → render an empty container, but still wire up an imperative
+    // handle so consumers that hold a `ref` get the documented "0 before
+    // load" contract (`getCurrentPage` / `getTotalPages` return 0) instead
+    // of `null`. `goToPage` is a no-op in this branch — the request simply
+    // has no viewer to land on.
+    return <PdfViewerEmpty ref={props.ref} className={props.className} />;
   }
 
   // Force a clean remount whenever the URL or render-layer flags change. This
   // lets `useMountEffect` inside `PdfViewerSession` stay free of dependency
   // arrays while still reacting to prop changes.
+  //
+  // Important: `currentPage` is intentionally NOT part of this key. Every page
+  // change must NOT destroy/recreate the pdf.js viewer — that would be both
+  // visually jarring and a performance disaster. Page control happens via the
+  // controlled-page hook, never via remount.
   const sessionKey = [
     props.url,
     props.renderTextLayer === false ? "no-text" : "text",
@@ -31,6 +42,21 @@ export function PdfViewer(props: PdfViewerProps) {
   ].join("|");
 
   return <PdfViewerSession key={sessionKey} {...props} url={props.url} />;
+}
+
+function PdfViewerEmpty({ ref, className }: Pick<PdfViewerProps, "ref" | "className">) {
+  useImperativeHandle(
+    ref,
+    () => ({
+      goToPage: () => {
+        // No viewer yet — nothing to drive.
+      },
+      getCurrentPage: () => 0,
+      getTotalPages: () => 0,
+    }),
+    [],
+  );
+  return <div className={[CONTAINER_BASE_CLASS, className].filter(Boolean).join(" ")} />;
 }
 
 interface PdfViewerSessionProps extends Omit<PdfViewerProps, "url"> {
@@ -42,10 +68,29 @@ function PdfViewerSession({
   className,
   renderTextLayer = true,
   renderAnnotationLayer = false,
+  defaultPage,
+  currentPage,
   onLoadSuccess,
   onLoadError,
+  onPageChange,
+  onTotalPagesChange,
+  onScroll,
+  ref,
+  children,
 }: PdfViewerSessionProps) {
   const [pdfDocument, setPdfDocument] = useState<PDFDocumentProxy | null>(null);
+  // The viewer instance is bubbled up by `PdfCanvasHost.onViewerReady`. We
+  // store it as state (not ref) so React re-renders the consumers — like the
+  // controlled-page hook — once the viewer is real, without anyone having to
+  // poll.
+  const [pdfViewer, setPdfViewer] = useState<PDFViewer | null>(null);
+
+  // Per-instance warning guards. Refs (not state) — the warning is a one-shot
+  // side effect on the dev console; we never want a re-render to be triggered
+  // by tripping them, and we never want them to suppress between mounts.
+  const defaultPlusCurrentWarnedRef = useRef(false);
+  const mixedModeWarnedRef = useRef(false);
+  warnOnDefaultPlusCurrent(defaultPage, currentPage, defaultPlusCurrentWarnedRef);
 
   useMountEffect(() => {
     let cancelled = false;
@@ -80,6 +125,36 @@ function PdfViewerSession({
     };
   });
 
+  const controller = useControlledPage({
+    pdfViewer,
+    currentPage,
+    defaultPage,
+    onPageChange,
+    onTotalPagesChange,
+  });
+
+  // The imperative handle reads the latest `currentPage` through a ref so it
+  // can decide whether the parent is in controlled mode at call time without
+  // tearing down and rebuilding the handle on every page change.
+  const currentPageRef = useRef(currentPage);
+  currentPageRef.current = currentPage;
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      goToPage: (page: number) => {
+        warnOnMixedMode(currentPageRef.current, mixedModeWarnedRef);
+        controller.goToPage(page);
+      },
+      getCurrentPage: () => controller.getCurrentPage(),
+      getTotalPages: () => controller.getTotalPages(),
+    }),
+    // The handle is intentionally stable across page changes. `controller`'s
+    // own methods are `useCallback`-stable per pdfViewer instance, so this dep
+    // is sufficient; `currentPage` is read via ref at call time.
+    [controller],
+  );
+
   const containerClassName = [CONTAINER_BASE_CLASS, className].filter(Boolean).join(" ");
 
   if (!pdfDocument) {
@@ -93,12 +168,17 @@ function PdfViewerSession({
   }
 
   return (
-    <PdfCanvasHost
-      pdfDocument={pdfDocument}
-      renderTextLayer={renderTextLayer}
-      renderAnnotationLayer={renderAnnotationLayer}
-      className={containerClassName}
-    />
+    <>
+      <PdfCanvasHost
+        pdfDocument={pdfDocument}
+        renderTextLayer={renderTextLayer}
+        renderAnnotationLayer={renderAnnotationLayer}
+        className={containerClassName}
+        onViewerReady={setPdfViewer}
+        onScroll={onScroll}
+      />
+      {children}
+    </>
   );
 }
 
@@ -131,4 +211,46 @@ function toPdfDownloadError(error: unknown, url: string): Error {
 function readNumericStatus(error: Error): number | undefined {
   const candidate = (error as unknown as { status?: unknown }).status;
   return typeof candidate === "number" ? candidate : undefined;
+}
+
+// Guarded per-instance warn for the `defaultPage` + `currentPage` clash. We
+// only complain when BOTH are actually supplied; a parent that conditionally
+// drops one of them between renders should not see a warning storm.
+function warnOnDefaultPlusCurrent(
+  defaultPage: number | undefined,
+  currentPage: number | undefined,
+  warnedRef: { current: boolean },
+): void {
+  if (!isDevEnv()) {
+    return;
+  }
+  if (defaultPage == null || currentPage == null) {
+    return;
+  }
+  if (warnedRef.current) {
+    return;
+  }
+  warnedRef.current = true;
+  console.warn(
+    "[@pageindex/pdf-viewer] Both `defaultPage` and `currentPage` were provided. " +
+      "`currentPage` takes precedence; `defaultPage` is ignored. Use one or the other.",
+  );
+}
+
+function warnOnMixedMode(currentPage: number | undefined, warnedRef: { current: boolean }): void {
+  if (!isDevEnv()) {
+    return;
+  }
+  if (currentPage == null) {
+    return;
+  }
+  if (warnedRef.current) {
+    return;
+  }
+  warnedRef.current = true;
+  console.warn(
+    "[@pageindex/pdf-viewer] `ref.goToPage()` was called while `currentPage` is " +
+      "controlled. The viewer will jump, but the parent must keep its " +
+      "`currentPage` state in sync via `onPageChange` to avoid surprises.",
+  );
 }

@@ -18,7 +18,11 @@ vi.mock("pdfjs-dist", () => ({
 }));
 
 vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
-  class FakeEventBus {}
+  class FakeEventBus {
+    dispatch = vi.fn();
+    on = vi.fn();
+    off = vi.fn();
+  }
   class FakePDFLinkService {
     setViewer = vi.fn();
     setDocument = vi.fn();
@@ -27,6 +31,9 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
     container: HTMLDivElement;
     viewer: HTMLDivElement;
     linkService: FakePDFLinkService;
+    eventBus: FakeEventBus;
+    pagesCount = 0;
+    currentPageNumber = 1;
     setDocument = vi.fn();
     cleanup = vi.fn();
 
@@ -34,10 +41,12 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
       container: HTMLDivElement;
       viewer: HTMLDivElement;
       linkService: FakePDFLinkService;
+      eventBus: FakeEventBus;
     }) {
       this.container = options.container;
       this.viewer = options.viewer;
       this.linkService = options.linkService;
+      this.eventBus = options.eventBus;
     }
   }
   return {
