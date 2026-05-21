@@ -1,7 +1,10 @@
-/* Pull in pdf.js's official viewer styles. tsdown's `css.inject` keeps an
-   `import "./styles.css"` declaration at the top of dist/index.mjs so consumers
-   don't need a separate CSS import. */
-@import "pdfjs-dist/web/pdf_viewer.css";
+/* pdf.js's own viewer CSS is NOT bundled here. Bundling it would force every
+   consumer to also ship pdf.js's image assets (`images/*.svg`) since pdf.js
+   CSS references them via relative url() and bundlers can't follow those
+   refs across an @import. Consumers should import it once at app root:
+       import "pdfjs-dist/web/pdf_viewer.css";
+   That keeps url() resolution anchored at the pdfjs-dist package so the
+   bundler emits the SVG assets correctly. */
 
 /*
  * `PDFViewer` requires its container to be absolutely positioned (it asserts
