@@ -34,6 +34,7 @@ vi.mock("pdfjs-dist", () => {
     })),
     GlobalWorkerOptions: { workerSrc: "" },
     AnnotationMode: { DISABLE: 0, ENABLE: 1, ENABLE_FORMS: 2 },
+    version: "5.7.284",
   };
 });
 

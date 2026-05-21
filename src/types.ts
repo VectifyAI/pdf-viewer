@@ -99,8 +99,16 @@ export interface PdfViewerProps {
 
   /**
    * Fired when the document fails to download or parse. The error passed in
-   * will be a `PdfDownloadError` for HTTP / network failures; other error
-   * subtypes arrive in P4.
+   * is one of the typed subclasses from `lib/errors.ts`:
+   *
+   *   - `PdfDownloadError` — HTTP 4xx/5xx, missing file, generic fetch
+   *     failure.
+   *   - `PdfDecodeError` — bytes were retrieved but pdf.js failed to parse
+   *     them.
+   *   - `PdfCorsError` — the browser blocked the cross-origin fetch.
+   *
+   * Consumers can branch on `instanceof` to differentiate; the raw upstream
+   * error is preserved as `.cause`.
    */
   onLoadError?: (error: Error) => void;
 
@@ -111,9 +119,15 @@ export interface PdfViewerProps {
   ref?: Ref<PdfViewerHandle>;
 
   /**
-   * Slot for static subcomponents (`PdfViewer.Toolbar`, …). The slot is
-   * declared here so P5 can populate it without another type churn; in P2 it
-   * is unused and renders as-is below the canvas host.
+   * Slot for static subcomponents (`PdfViewer.Toolbar`, …) and for custom
+   * loading UI.
+   *
+   * Once the document has loaded, `children` is rendered as-is below the
+   * canvas host (where P5 will place toolbars). **Before** the document has
+   * loaded, providing `children` opts out of the default `<PdfSkeleton />` —
+   * consumers can supply their own placeholder (text, spinner, design-system
+   * specific skeleton, etc.) and it will be shown until the document
+   * resolves.
    */
   children?: ReactNode;
 }

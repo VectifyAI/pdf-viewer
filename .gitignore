@@ -12,3 +12,10 @@ coverage/
 .env*
 !.env.example
 docs/
+
+# Generated performance fixtures — `corepack pnpm gen:large-pdf` produces these
+# on demand. Keeping them out of git avoids inflating the repo with binary
+# artifacts.
+test/fixtures/large.pdf
+.storybook/public/large.pdf
+.storybook/public/not-a-pdf.txt

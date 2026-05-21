@@ -33,3 +33,57 @@
   pointer-events: none;
   transition: opacity 150ms ease-out;
 }
+
+/*
+ * Loading skeleton shown while the document is in flight. The container
+ * mirrors `.pdfv-container`'s absolute positioning so the host viewport stays
+ * stable across the load → success transition. Individual placeholder pages
+ * are rendered at A4 aspect (595:842) using CSS `aspect-ratio` so they scale
+ * with the container width.
+ *
+ * `:where(...)` keeps specificity at 0 so consumer-side CSS can override.
+ */
+:where(.pdfv-skeleton) {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  background-color: var(--pdfv-background, rgb(240 240 240));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 0;
+}
+
+:where(.pdfv-skeleton-page) {
+  flex-shrink: 0;
+  width: min(85%, 600px);
+  aspect-ratio: 595 / 842;
+  border-radius: 2px;
+  background-color: var(--pdfv-skeleton-color, rgb(220 220 220));
+  background-image: linear-gradient(
+    90deg,
+    var(--pdfv-skeleton-color, rgb(220 220 220)) 0%,
+    var(--pdfv-skeleton-highlight, rgb(235 235 235)) 50%,
+    var(--pdfv-skeleton-color, rgb(220 220 220)) 100%
+  );
+  background-size: 200% 100%;
+  animation: pdfv-skeleton-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes pdfv-skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* Honour reduced-motion preferences. The placeholder is still visible —
+   just no shimmer. */
+@media (prefers-reduced-motion: reduce) {
+  :where(.pdfv-skeleton-page) {
+    animation: none;
+  }
+}

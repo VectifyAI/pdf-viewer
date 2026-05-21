@@ -4,11 +4,13 @@ import { useImperativeHandle, useRef, useState } from "react";
 
 import { HighlightOverlay } from "./components/highlight-overlay";
 import { PdfCanvasHost } from "./components/pdf-canvas-host";
+import { PdfSkeleton } from "./components/pdf-skeleton";
 import { useControlledPage } from "./hooks/use-controlled-page";
 import { useMountEffect } from "./hooks/use-mount-effect";
 import { assertBBox, bboxToPdfDestArray } from "./lib/coords";
-import { PdfDownloadError } from "./lib/errors";
+import { classifyPdfError } from "./lib/errors";
 import { isDevEnv } from "./lib/is-dev-env";
+import { checkPdfjsVersion } from "./lib/version";
 import type { BBox, PdfViewerProps } from "./types";
 
 const CONTAINER_BASE_CLASS = "pdfv-container";
@@ -117,6 +119,10 @@ function PdfViewerSession({
   warnOnDefaultPlusCurrent(defaultPage, currentPage, defaultPlusCurrentWarnedRef);
 
   useMountEffect(() => {
+    // One-shot version sanity check. Internally guarded so a remount storm
+    // can never emit more than one warning per process.
+    checkPdfjsVersion();
+
     let cancelled = false;
     const loadingTask = getDocument(url);
 
@@ -134,7 +140,7 @@ function PdfViewerSession({
         if (cancelled) {
           return;
         }
-        onLoadError?.(toPdfDownloadError(rawError, url));
+        onLoadError?.(classifyPdfError(rawError, url));
       },
     );
 
@@ -235,7 +241,17 @@ function PdfViewerSession({
     // the doc resolved later, leaving pdf.js with nothing to render. Deferring
     // the mount until the document is ready means `PdfCanvasHost`'s mount
     // effect always sees a real `PDFDocumentProxy`.
-    return <div className={containerClassName} aria-busy="true" />;
+    //
+    // P4 swaps the previous empty `<div aria-busy />` for an actual loading
+    // skeleton. Consumers can suppress it by passing their own loading UI
+    // through `children` — when `children` is provided we render that instead
+    // of the default skeleton, which matches the documented "children may
+    // override the default skeleton" contract.
+    return (
+      <div className={containerClassName} aria-busy="true">
+        {children !== undefined ? children : <PdfSkeleton />}
+      </div>
+    );
   }
 
   return (
@@ -307,37 +323,6 @@ function scrollToRegionImpl(
       }
     },
   );
-}
-
-function toPdfDownloadError(error: unknown, url: string): Error {
-  if (error instanceof PdfDownloadError) {
-    return error;
-  }
-  // pdf.js wraps HTTP failures in classes whose name we can sniff without
-  // taking a hard dep on its internal error hierarchy (see `MissingPDFException`,
-  // `UnexpectedResponseException`). Anything that walks like a download error
-  // becomes a `PdfDownloadError`; structured parse / decode errors stay as-is
-  // and will be properly classified in P4.
-  if (error instanceof Error) {
-    const name = error.name ?? "";
-    const message = error.message ?? "Failed to load PDF document";
-    const isDownload =
-      name === "MissingPDFException" ||
-      name === "UnexpectedResponseException" ||
-      name === "TypeError" || // fetch network failures in browsers
-      /\b(404|fetch|network|missing)\b/i.test(message);
-    if (isDownload) {
-      const status = readNumericStatus(error);
-      return new PdfDownloadError(message, { url, status, cause: error });
-    }
-    return error;
-  }
-  return new PdfDownloadError(String(error), { url, cause: error });
-}
-
-function readNumericStatus(error: Error): number | undefined {
-  const candidate = (error as unknown as { status?: unknown }).status;
-  return typeof candidate === "number" ? candidate : undefined;
 }
 
 // Guarded per-instance warn for the `defaultPage` + `currentPage` clash. We
