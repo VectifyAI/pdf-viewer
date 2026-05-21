@@ -1,6 +1,33 @@
 import type { ReactNode, Ref } from "react";
 
 /**
+ * Normalized bounding box used for block-level highlights.
+ *
+ * - Each component is an integer in `[0, 1000]`.
+ * - Origin is the page's **top-left** corner. `y` axis points **down** —
+ *   identical to CSS, opposite to PDF user space (which is bottom-left,
+ *   `y` up).
+ * - The box is single-page. Multi-page regions must be expressed as a list of
+ *   `(page, bbox)` pairs by the caller.
+ *
+ * The unit is fixed by this type — there is no runtime flag selecting between
+ * PDF user space and viewport space (a reference deliberately avoided in
+ * § 3.5 of the design doc to escape the `usePdfCoordinates` pitfall).
+ */
+export type BBox = [x0: number, y0: number, x1: number, y1: number];
+
+/**
+ * A block of text on a single PDF page produced by an upstream layout
+ * extractor (e.g. PageIndex). The viewer treats `text` as advisory metadata;
+ * only `bbox` and `page` participate in the highlight pipeline.
+ */
+export interface PdfTextBlock {
+  block_id: string;
+  bbox: BBox;
+  text?: string;
+}
+
+/**
  * Public props for `<PdfViewer />`.
  *
  * P1 surface: `url`, `className`, `renderTextLayer`, `renderAnnotationLayer`,
@@ -8,7 +35,9 @@ import type { ReactNode, Ref } from "react";
  *
  * P2 surface adds three-mode page control (uncontrolled / controlled /
  * imperative) plus a `children` slot for the upcoming `PdfViewer.Toolbar`
- * family (P5). Highlight / coordinate APIs arrive in P3.
+ * family (P5). P3 adds the {@link BBox} highlight contract through the
+ * imperative handle ({@link PdfViewerHandle.scrollToRegion} /
+ * {@link PdfViewerHandle.clearHighlight}); no new props are introduced.
  */
 export interface PdfViewerProps {
   /** PDF source URL. When `undefined` the viewer renders an empty container. */
@@ -97,7 +126,9 @@ export interface PdfViewerProps {
  * `getCurrentPage` and `getTotalPages` return `0` before the document is
  * available.
  *
- * Highlight / region APIs (`scrollToRegion`, `clearHighlight`) arrive in P3.
+ * Highlight methods follow the same "safe before load" contract:
+ * `scrollToRegion` is a no-op when the viewer is not ready;
+ * `clearHighlight` is always safe.
  */
 export interface PdfViewerHandle {
   /**
@@ -110,4 +141,47 @@ export interface PdfViewerHandle {
   getCurrentPage: () => number;
   /** Total page count, or `0` before the document has loaded. */
   getTotalPages: () => number;
+
+  /**
+   * Scroll the viewer so that the given normalized `bbox` on `page` (1-based)
+   * is in view, then render a single overlay over that region. The overlay
+   * replaces any previously-active highlight; the viewer holds at most one
+   * highlight at a time.
+   *
+   * @remarks
+   * Vertical anchor is the bbox's vertical midpoint so the highlight does not
+   * get clipped by the viewport's top edge. A zero-area bbox is accepted —
+   * see {@link clearHighlight} for the inverse operation.
+   */
+  scrollToRegion: (page: number, bbox: BBox) => void;
+
+  /**
+   * Remove the active highlight, if any. The viewer's scroll position is
+   * preserved. Safe to call multiple times.
+   */
+  clearHighlight: () => void;
+
+  /**
+   * Set the viewer's page rotation. Accepts only multiples of 90; values
+   * outside this set are silently ignored (pdf.js itself throws on
+   * arbitrary rotations).
+   *
+   * @remarks
+   * pdf.js applies rotation as a transform on the page's viewport, so an
+   * active highlight overlay re-lays itself out on the next
+   * `rotationchanging` event without any work on the caller's part.
+   */
+  setRotation: (rotation: 0 | 90 | 180 | 270) => void;
+
+  /**
+   * Set the viewer's zoom level (1.0 = 100%). Accepts the same range
+   * `pdfViewer.currentScale` does; out-of-bounds values are clamped by
+   * pdf.js.
+   *
+   * @remarks
+   * The active highlight tracks the new scale on the next `scalechanging`
+   * event. The viewer's scroll anchor moves to keep the visible center
+   * roughly stable, matching pdf.js's default behavior.
+   */
+  setZoom: (scale: number) => void;
 }

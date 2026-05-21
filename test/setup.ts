@@ -61,7 +61,51 @@ class OffscreenCanvasStub {
   }
 }
 
+// `HighlightOverlay` uses `IntersectionObserver` to drop the overlay when its
+// page leaves the pdfjs LRU buffer. jsdom does not ship one, so we provide a
+// minimal stub that fires a single "currently intersecting" entry on observe
+// and is otherwise inert. Tests that care about the observed behavior can
+// override `globalThis.IntersectionObserver` per-suite.
+class IntersectionObserverStub {
+  private callback: IntersectionObserverCallback;
+  root = null;
+  rootMargin = "";
+  thresholds: ReadonlyArray<number> = [];
+
+  constructor(callback: IntersectionObserverCallback) {
+    this.callback = callback;
+  }
+
+  observe(target: Element): void {
+    // Synchronously report the target as intersecting. Real browsers schedule
+    // the callback in a microtask but firing inline keeps tests deterministic
+    // without forcing every assertion to await a tick.
+    const entry = {
+      isIntersecting: true,
+      target,
+      intersectionRatio: 1,
+      time: 0,
+      boundingClientRect: target.getBoundingClientRect?.() ?? ({} as DOMRectReadOnly),
+      intersectionRect: {} as DOMRectReadOnly,
+      rootBounds: null,
+    } satisfies IntersectionObserverEntry;
+    this.callback(
+      [entry],
+      // The real spec passes the observer itself; we don't read it back, but
+      // make the shape match for type-correctness.
+      this as unknown as IntersectionObserver,
+    );
+  }
+
+  unobserve(): void {}
+  disconnect(): void {}
+  takeRecords(): IntersectionObserverEntry[] {
+    return [];
+  }
+}
+
 const globals = globalThis as unknown as Record<string, unknown>;
 globals.DOMMatrix ??= DOMMatrixStub;
 globals.Path2D ??= Path2DStub;
 globals.OffscreenCanvas ??= OffscreenCanvasStub;
+globals.IntersectionObserver ??= IntersectionObserverStub;

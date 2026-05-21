@@ -17,8 +17,19 @@
   background-color: var(--pdfv-background, rgb(240 240 240));
 }
 
-/* Allow consumers to tint highlight overlays without forking CSS. P3 adds the
-   `.pdfv-highlight` class itself; the variable is reserved here. */
+/*
+ * Single-region block highlight. Lives inside a pdf.js `.page` container so it
+ * inherits rotation/scale via the parent's transforms; absolute positioning
+ * uses pixels computed by `lib/coords.ts` so the overlay never relies on the
+ * `--scale-factor` CSS variable (which is unstable during zoom transitions).
+ *
+ * `:where(...)` keeps the specificity at 0 so consumer-side CSS (Tailwind,
+ * design-system tokens) can override without `!important`.
+ */
 :where(.pdfv-highlight) {
+  position: absolute;
   background-color: var(--pdfv-highlight-color, rgb(147 197 253 / 0.5));
+  border-radius: 2px;
+  pointer-events: none;
+  transition: opacity 150ms ease-out;
 }
