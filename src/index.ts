@@ -1,6 +1,11 @@
 import "./styles.css";
 
+export { PageIndicator } from "./components/page-indicator";
 export { PdfSkeleton } from "./components/pdf-skeleton";
+export { RotationControl } from "./components/rotation-control";
+export { Toolbar } from "./components/toolbar";
+export { ZoomControls } from "./components/zoom-controls";
+export { type PdfContextValue, usePdfContext } from "./context/pdf-context";
 export {
   classifyPdfError,
   PdfCorsError,

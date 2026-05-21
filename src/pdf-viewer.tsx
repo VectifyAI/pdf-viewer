@@ -1,12 +1,18 @@
 import { getDocument, type PDFDocumentProxy } from "pdfjs-dist";
 import type { PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
-import { useImperativeHandle, useRef, useState } from "react";
+import { useCallback, useImperativeHandle, useMemo, useRef, useState } from "react";
 
 import { HighlightOverlay } from "./components/highlight-overlay";
+import { PageIndicator } from "./components/page-indicator";
 import { PdfCanvasHost } from "./components/pdf-canvas-host";
 import { PdfSkeleton } from "./components/pdf-skeleton";
+import { RotationControl } from "./components/rotation-control";
+import { Toolbar } from "./components/toolbar";
+import { ZoomControls } from "./components/zoom-controls";
+import { type PdfContextValue, PdfProvider } from "./context/pdf-context";
 import { useControlledPage } from "./hooks/use-controlled-page";
 import { useMountEffect } from "./hooks/use-mount-effect";
+import { useViewerState } from "./hooks/use-viewer-state";
 import { assertBBox, bboxToPdfDestArray } from "./lib/coords";
 import { classifyPdfError } from "./lib/errors";
 import { isDevEnv } from "./lib/is-dev-env";
@@ -24,7 +30,9 @@ interface HighlightState {
  * Public entry point. Renders a single PDF document loaded over HTTP via
  * pdf.js's `getDocument`, scoped to one `url`. P3 introduces a single-region
  * highlight pipeline (`scrollToRegion` / `clearHighlight`) on top of P2's
- * three-mode page control.
+ * three-mode page control. P5 wires `usePdfContext` into the same provider
+ * that backs the imperative handle, so the optional toolbar subcomponents
+ * (`PdfViewer.Toolbar`, ...) always observe the same state as the ref API.
  */
 export function PdfViewer(props: PdfViewerProps) {
   if (!props.url) {
@@ -32,8 +40,14 @@ export function PdfViewer(props: PdfViewerProps) {
     // handle so consumers that hold a `ref` get the documented "0 before
     // load" contract (`getCurrentPage` / `getTotalPages` return 0) instead
     // of `null`. `goToPage` and the highlight methods are all no-ops in this
-    // branch — there is no viewer to land on.
-    return <PdfViewerEmpty ref={props.ref} className={props.className} />;
+    // branch — there is no viewer to land on. We still provide an empty
+    // context so any `PdfViewer.Toolbar` rendered in this branch (e.g. via
+    // a layout that always mounts the toolbar) does not throw.
+    return (
+      <PdfViewerEmpty ref={props.ref} className={props.className}>
+        {props.children}
+      </PdfViewerEmpty>
+    );
   }
 
   // Force a clean remount whenever the URL or render-layer flags change. This
@@ -54,7 +68,9 @@ export function PdfViewer(props: PdfViewerProps) {
   return <PdfViewerSession key={sessionKey} {...props} url={props.url} />;
 }
 
-function PdfViewerEmpty({ ref, className }: Pick<PdfViewerProps, "ref" | "className">) {
+interface PdfViewerEmptyProps extends Pick<PdfViewerProps, "ref" | "className" | "children"> {}
+
+function PdfViewerEmpty({ ref, className, children }: PdfViewerEmptyProps) {
   useImperativeHandle(
     ref,
     () => ({
@@ -79,7 +95,31 @@ function PdfViewerEmpty({ ref, className }: Pick<PdfViewerProps, "ref" | "classN
     }),
     [],
   );
-  return <div className={[CONTAINER_BASE_CLASS, className].filter(Boolean).join(" ")} />;
+
+  // Provide an inert context so `<PdfViewer.Toolbar />` placed inside a
+  // url-less viewer (e.g. by a layout that always mounts the toolbar) does
+  // not throw on `usePdfContext()`. All setters are no-ops; `isLoading` is
+  // `false` because there is nothing in flight — the viewer is intentionally
+  // empty, not loading.
+  const value = useMemo<PdfContextValue>(
+    () => ({
+      currentPage: 0,
+      totalPages: 0,
+      zoom: 1,
+      rotation: 0,
+      setPage: NOOP,
+      setZoom: NOOP,
+      setRotation: NOOP,
+      isLoading: false,
+    }),
+    [],
+  );
+
+  return (
+    <PdfProvider value={value}>
+      <div className={[CONTAINER_BASE_CLASS, className].filter(Boolean).join(" ")}>{children}</div>
+    </PdfProvider>
+  );
 }
 
 interface PdfViewerSessionProps extends Omit<PdfViewerProps, "url"> {
@@ -205,24 +245,10 @@ function PdfViewerSession({
         setHighlight(null);
       },
       setRotation: (rotation) => {
-        if (rotation !== 0 && rotation !== 90 && rotation !== 180 && rotation !== 270) {
-          return;
-        }
-        const viewer = pdfViewerRef.current;
-        if (!viewer) {
-          return;
-        }
-        viewer.pagesRotation = rotation;
+        applyRotation(pdfViewerRef.current, rotation);
       },
       setZoom: (scale) => {
-        if (!Number.isFinite(scale) || scale <= 0) {
-          return;
-        }
-        const viewer = pdfViewerRef.current;
-        if (!viewer) {
-          return;
-        }
-        viewer.currentScale = scale;
+        applyZoom(pdfViewerRef.current, scale);
       },
     }),
     // The handle is intentionally stable across page / highlight changes.
@@ -230,6 +256,47 @@ function PdfViewerSession({
     // instance; `currentPage` is read via ref at call time; the viewer is
     // read via `pdfViewerRef.current`.
     [controller],
+  );
+
+  // Mirror the viewer's view state into React so subcomponents render against
+  // it. The hook subscribes to pdf.js's event bus; events are the only way
+  // pdf.js notifies the outside world about scale/rotation/page changes,
+  // which keeps the context strictly downstream of the viewer instance —
+  // i.e. there is exactly one source of truth.
+  const viewerState = useViewerState(pdfViewer);
+
+  // Setters drive the viewer instance directly. Because pdf.js then re-emits
+  // the corresponding event, the snapshot above updates on the next render —
+  // the imperative handle and these setters share the same write path.
+  //
+  // `setPage` forwards directly to `controller.goToPage`. The controller
+  // function is `useCallback`-stable per `pdfViewer` instance, so binding to
+  // it (rather than wrapping in another `useCallback([controller])`) avoids
+  // a churning identity that would invalidate the context value on every
+  // render — the `controller` object itself is a fresh shape per render even
+  // though its members are stable. The zoom / rotation setters do not depend
+  // on the controller; they read the viewer through a ref so the callbacks
+  // are stable for the lifetime of the session.
+  const setPage = controller.goToPage;
+  const setZoom = useCallback((scale: number) => {
+    applyZoom(pdfViewerRef.current, scale);
+  }, []);
+  const setRotation = useCallback((rotation: 0 | 90 | 180 | 270) => {
+    applyRotation(pdfViewerRef.current, rotation);
+  }, []);
+
+  const contextValue = useMemo<PdfContextValue>(
+    () => ({
+      currentPage: viewerState.currentPage,
+      totalPages: viewerState.totalPages,
+      zoom: viewerState.zoom,
+      rotation: viewerState.rotation,
+      setPage,
+      setZoom,
+      setRotation,
+      isLoading: pdfDocument === null,
+    }),
+    [viewerState, setPage, setZoom, setRotation, pdfDocument],
   );
 
   const containerClassName = [CONTAINER_BASE_CLASS, className].filter(Boolean).join(" ");
@@ -248,14 +315,16 @@ function PdfViewerSession({
     // of the default skeleton, which matches the documented "children may
     // override the default skeleton" contract.
     return (
-      <div className={containerClassName} aria-busy="true">
-        {children !== undefined ? children : <PdfSkeleton />}
-      </div>
+      <PdfProvider value={contextValue}>
+        <div className={containerClassName} aria-busy="true">
+          {children !== undefined ? children : <PdfSkeleton />}
+        </div>
+      </PdfProvider>
     );
   }
 
   return (
-    <>
+    <PdfProvider value={contextValue}>
       <PdfCanvasHost
         pdfDocument={pdfDocument}
         renderTextLayer={renderTextLayer}
@@ -268,8 +337,55 @@ function PdfViewerSession({
         <HighlightOverlay pdfViewer={pdfViewer} page={highlight.page} bbox={highlight.bbox} />
       ) : null}
       {children}
-    </>
+    </PdfProvider>
   );
+}
+
+/**
+ * Wire up the static subcomponents so consumers can write
+ * `<PdfViewer><PdfViewer.Toolbar /></PdfViewer>` without importing each
+ * subcomponent name. Each subcomponent is also exported from the package
+ * barrel for à-la-carte usage.
+ */
+PdfViewer.Toolbar = Toolbar;
+PdfViewer.ZoomControls = ZoomControls;
+PdfViewer.PageIndicator = PageIndicator;
+PdfViewer.RotationControl = RotationControl;
+PdfViewer.Skeleton = PdfSkeleton;
+
+const NOOP = () => {
+  // Intentional no-op; used for the empty-viewer context where setters cannot
+  // drive a non-existent viewer instance.
+};
+
+/**
+ * Push a rotation value into the viewer instance. Pulled out of
+ * `useImperativeHandle` and the context setter so both paths share identical
+ * validation — keeps the "two writers, one source of truth" invariant honest.
+ */
+function applyRotation(viewer: PDFViewer | null, rotation: 0 | 90 | 180 | 270): void {
+  if (rotation !== 0 && rotation !== 90 && rotation !== 180 && rotation !== 270) {
+    return;
+  }
+  if (!viewer) {
+    return;
+  }
+  viewer.pagesRotation = rotation;
+}
+
+/**
+ * Push a zoom value into the viewer instance. Same rationale as
+ * `applyRotation` — single write path so context-driven and ref-driven zoom
+ * changes are indistinguishable to pdf.js.
+ */
+function applyZoom(viewer: PDFViewer | null, scale: number): void {
+  if (!Number.isFinite(scale) || scale <= 0) {
+    return;
+  }
+  if (!viewer) {
+    return;
+  }
+  viewer.currentScale = scale;
 }
 
 /**

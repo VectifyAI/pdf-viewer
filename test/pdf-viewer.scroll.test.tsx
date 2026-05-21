@@ -60,7 +60,12 @@ describe("<PdfViewer /> — onScroll", () => {
     // Wait until the canvas host has mounted — only then is the scroll
     // listener attached. The pre-load busy container has the same
     // `.pdfv-container` class but no listener; selecting too early gives a
-    // false negative.
+    // false negative. The `useMountEffect` that attaches the listener runs
+    // after the same commit that paints `.pdfViewer`, so in fast paths the
+    // listener is wired by the time the matcher succeeds — but under
+    // parallel-test load the effect can lag one tick. The poll below tries
+    // scrolling until `onScroll` actually fires, which is the only reliable
+    // signal that the listener is live.
     await waitFor(() => {
       expect(container.querySelector(".pdfv-container .pdfViewer")).toBeInTheDocument();
     });
@@ -70,9 +75,11 @@ describe("<PdfViewer /> — onScroll", () => {
 
     // jsdom does not run layout, but `scrollTop` is writable on elements.
     Object.defineProperty(host, "scrollTop", { value: 240, writable: true });
-    fireEvent.scroll(host);
 
-    expect(onScroll).toHaveBeenCalled();
+    await waitFor(() => {
+      fireEvent.scroll(host);
+      expect(onScroll).toHaveBeenCalled();
+    });
     expect(onScroll).toHaveBeenLastCalledWith(240);
   });
 });

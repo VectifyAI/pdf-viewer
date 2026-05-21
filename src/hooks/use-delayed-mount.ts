@@ -30,10 +30,24 @@ export function useDelayedMount(delayMs: number): boolean {
       // effect slot.
       return;
     }
+    let cancelled = false;
     const handle = setTimeout(() => {
+      if (cancelled) {
+        return;
+      }
+      // Guard against a fire that lands after Vitest's jsdom teardown:
+      // React's scheduler reaches into `window` on every setState dispatch,
+      // and if jsdom is gone we throw an unhandled `ReferenceError: window
+      // is not defined`. The cleanup below clears the timer in the normal
+      // path; this is the belt-and-braces case where the timer pulled out
+      // of the queue between cleanup scheduling and execution.
+      if (typeof window === "undefined") {
+        return;
+      }
       setMounted(true);
     }, delayMs);
     return () => {
+      cancelled = true;
       clearTimeout(handle);
     };
   });

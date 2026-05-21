@@ -113,8 +113,14 @@ describe("<PdfViewer /> (rendering pipeline)", () => {
     expect(container.querySelector(".pdfv-container")).toBeInTheDocument();
     expect(container.querySelector(".pdfViewer")).toBeNull();
 
+    // `.pdfViewer` being in the DOM proves that React rendered
+    // `PdfCanvasHost`, but the `useMountEffect` that constructs the pdf.js
+    // viewer (and therefore registers the spy) runs after the commit. We
+    // gate the spy assertion on `setDocumentSpies[0]` materialising so this
+    // test does not race the effect under parallel-suite load.
     await waitFor(() => {
       expect(container.querySelector(".pdfViewer")).toBeInTheDocument();
+      expect(setDocumentSpies[0]).toBeDefined();
     });
     expect(setDocumentSpies[0]).toHaveBeenCalledTimes(1);
   });
