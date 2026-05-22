@@ -3,9 +3,7 @@
   "version": "0.1.0",
   "description": "React PDF viewer built on pdf.js 5.x with block-level highlighting and virtualized rendering",
   "type": "module",
-  "sideEffects": [
-    "*.css"
-  ],
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.mts",

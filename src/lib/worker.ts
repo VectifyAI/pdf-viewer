@@ -3,13 +3,11 @@ import { GlobalWorkerOptions } from "pdfjs-dist";
 let configuredSrc: string | undefined;
 
 /**
- * Configure the pdf.js worker script URL. Must be called once before the first
- * `<PdfViewer />` mounts. Subsequent calls with the same `src` are no-ops; calls
- * with a different `src` re-point pdf.js to the new worker.
+ * Configure the pdf.js worker URL. Call once before the first `<PdfViewer />`
+ * mounts. Idempotent for the same `src`; reassigns on a different `src`.
  *
- * The worker asset itself (`pdf.worker.min.mjs`) is **not** bundled with this
- * package — consumers should copy it from `pdfjs-dist/build/` into their public
- * directory and pass the served URL here.
+ * The worker asset (`pdf.worker.min.mjs`) is NOT bundled — consumers copy it
+ * from `pdfjs-dist/build/` to their public directory and pass the served URL.
  */
 export function configurePdfWorker(src: string): void {
   if (!src) {
@@ -22,12 +20,7 @@ export function configurePdfWorker(src: string): void {
   configuredSrc = src;
 }
 
-/**
- * Internal: reset the cached src so tests can re-run `configurePdfWorker`
- * deterministically. Not part of the public API.
- *
- * @internal
- */
+/** @internal Reset the cached src for tests. */
 export function _resetPdfWorkerForTests(): void {
   configuredSrc = undefined;
 }

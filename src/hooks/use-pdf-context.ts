@@ -4,14 +4,8 @@ import { usePdfRotation } from "./use-pdf-rotation";
 import { usePdfZoom } from "./use-pdf-zoom";
 
 /**
- * Aggregate view of every store field, plus every setter. Convenient for
- * small UIs that read most of the state in one place.
- *
- * Performance note: this hook composes all four granular hooks, so it
- * rerenders whenever **any** of `currentPage / totalPages / zoom / rotation /
- * isLoading` changes. If your component only depends on a subset, prefer
- * `usePdfPage` / `usePdfZoom` / `usePdfRotation` / `usePdfDocument` directly
- * — those isolate rerenders to the field they read.
+ * Aggregate view of all store fields and setters. Rerenders on ANY field
+ * change — for narrower subscriptions, use the granular hooks directly.
  */
 export interface PdfContextValue {
   currentPage: number;

@@ -1,5 +1,3 @@
-import "./styles.css";
-
 export { type PdfContextValue, usePdfContext } from "./hooks/use-pdf-context";
 export { usePdfDocument } from "./hooks/use-pdf-document";
 export { usePdfPage } from "./hooks/use-pdf-page";

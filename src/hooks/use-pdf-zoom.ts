@@ -1,9 +1,6 @@
 import { usePdfSelector, usePdfStore } from "./use-pdf-store";
 
-/**
- * Zoom state and control. Subscribes only to `zoom` — rerenders on
- * scale changes only, not on page or rotation updates.
- */
+/** Zoom state. Rerenders only on scale change. */
 export function usePdfZoom(): {
   zoom: number;
   setZoom: (zoom: number) => void;

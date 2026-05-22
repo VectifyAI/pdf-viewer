@@ -1,9 +1,6 @@
 import { usePdfSelector, usePdfStore } from "./use-pdf-store";
 
-/**
- * Rotation state and control. Subscribes only to `rotation` — rerenders on
- * rotation changes only.
- */
+/** Rotation state. Rerenders only on rotation change. */
 export function usePdfRotation(): {
   rotation: 0 | 90 | 180 | 270;
   setRotation: (rotation: 0 | 90 | 180 | 270) => void;

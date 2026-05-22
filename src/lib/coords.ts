@@ -3,38 +3,26 @@ import type { BBox } from "../types";
 import { isDevEnv } from "./is-dev-env";
 
 /**
- * Centralized viewport ↔ PDF user-space conversions for block-level
- * highlights. **This is the only sanctioned home for these transforms.**
- * Component-layer rotation / scale math is forbidden — see design § 3.5.
+ * Centralized viewport ↔ PDF user-space conversions for highlights.
+ * **The only sanctioned home for these transforms — never branch on
+ * `viewport.rotation` in component code.** Routes rotation/scale through
+ * `viewport.convertToViewportRectangle` / `convertToPdfPoint`.
  *
- * The implementation hinges on three pdf.js primitives:
- * - `PDFPageProxy.view` — `[xMin, yMin, xMax, yMax]` in PDF user space
- *   (origin **bottom-left**, `y` **up**, units = PDF points).
- * - `PageViewport.convertToViewportRectangle(rect)` — applies the viewport's
- *   internal rotation matrix and scale to a PDF-space rectangle. **Always
- *   route rotation through here**; never branch on `viewport.rotation`.
- * - `PageViewport.convertToPdfPoint(x, y)` — inverse of the above for
- *   round-tripping.
+ * pdf.js page extent: `PDFPageProxy.view = [xMin, yMin, xMax, yMax]` in PDF
+ * user space (bottom-left origin, `y` up, units = PDF points).
  */
 
 const MIN_BBOX_COORD = 0;
 const MAX_BBOX_COORD = 1000;
 
-/** True when `n` is a finite real number (excludes NaN, Infinity). */
 function isFiniteNumber(n: unknown): n is number {
   return typeof n === "number" && Number.isFinite(n);
 }
 
 /**
- * Assert that `value` is a {@link BBox}. Throws in dev; in production
- * (`isDevEnv() === false`) it logs once via `console.warn` and keeps the
- * invariant as a type assertion so callers down the line can clamp.
- *
- * Validation checks: 4-tuple of finite numbers, each in `[0, 1000]`, and
- * `x0 <= x1`, `y0 <= y1` — inverted boxes (e.g. `[750, 250, 250, 750]`) are
- * rejected because the design contract for `BBox` is `[x0, y0, x1, y1]` with
- * `0` being the upper-left and `1000` the lower-right corner. We mirror that
- * ordering in the type for compile-time guidance, then enforce it at runtime.
+ * Throws in dev; logs once in prod then still throws so the type assertion
+ * stays sound. Rejects inverted boxes (`x0 > x1` or `y0 > y1`) — the type
+ * orders coordinates top-left → bottom-right by contract.
  */
 export function assertBBox(value: unknown): asserts value is BBox {
   if (!Array.isArray(value) || value.length !== 4) {
@@ -59,28 +47,16 @@ function fail(value: unknown, why: string): never {
   if (isDevEnv()) {
     throw new TypeError(message);
   }
-  // Production: never crash a consumer over a single bad bbox, but make the
-  // mistake loud enough to spot in error reporters.
   console.warn(message);
-  // We still throw to keep the type assertion sound; production callers must
-  // catch and decide how to recover. The throw is wrapped in a non-Error-like
-  // surface so it can be distinguished from genuine runtime faults.
   throw new TypeError(message);
 }
 
 /**
- * Convert a {@link BBox} to PDF user-space corner points.
+ * Project a bbox to PDF user-space corner points. The output is unrotated /
+ * unscaled — the caller applies rotation × scale × flip via `PageViewport`.
  *
- * The mapping:
- * - `(x_norm, y_norm)` is top-left origin, Y down, range `[0, 1000]`.
- * - PDF user space is bottom-left origin, Y up. The page extent is given by
- *   `page.view = [xMin, yMin, xMax, yMax]` and `pageWidth = xMax - xMin`,
- *   `pageHeight = yMax - yMin`.
- * - Top-left bbox corner `(x0, y0)` maps to PDF point
+ * Mapping: bbox top-left `(x0, y0)` →
  *   `(xMin + x0/1000 * pageWidth, yMax - y0/1000 * pageHeight)`.
- *
- * The returned rectangle is the **un-rotated, un-scaled** PDF-space envelope;
- * rotation and zoom are applied by the caller via `PageViewport`.
  */
 function bboxToPdfRect(view: readonly number[], bbox: BBox): [number, number, number, number] {
   const xMin = view[0] ?? 0;
@@ -90,10 +66,6 @@ function bboxToPdfRect(view: readonly number[], bbox: BBox): [number, number, nu
   const pageWidth = xMax - xMin;
   const pageHeight = yMax - yMin;
   const [x0, y0, x1, y1] = bbox;
-  // PDF coordinates of the bbox's top-left and bottom-right corners. We pass
-  // BOTH corners through `convertToViewportRectangle` so pdf.js's rotation
-  // matrix decides which corner ends up where in viewport space — exactly the
-  // contract documented in § 3.5.
   const pdfX0 = xMin + (x0 / MAX_BBOX_COORD) * pageWidth;
   const pdfY0 = yMax - (y0 / MAX_BBOX_COORD) * pageHeight;
   const pdfX1 = xMin + (x1 / MAX_BBOX_COORD) * pageWidth;
@@ -102,18 +74,9 @@ function bboxToPdfRect(view: readonly number[], bbox: BBox): [number, number, nu
 }
 
 /**
- * Convert a {@link BBox} to a viewport-space rectangle suitable for placing
- * an absolutely-positioned DOM overlay inside a pdf.js `.page` container.
- *
- * Steps:
- * 1. Project the bbox to PDF user-space corner points.
- * 2. Hand both corners to `viewport.convertToViewportRectangle` so pdf.js
- *    applies its rotation × scale × flip matrix in one shot.
- * 3. The result is a rectangle `[vx0, vy0, vx1, vy1]` that may have the corner
- *    order swapped depending on rotation; normalize by taking `min`/`max`.
- *
- * Returns a CSS-ready `{ left, top, width, height }` object with floating-point
- * pixels — the overlay component handles any rounding it cares about.
+ * Bbox → viewport-space CSS rect. Both PDF corners pass through
+ * `convertToViewportRectangle` (rotation × scale × flip in one shot); the
+ * resulting corner order may be swapped, so we normalize via `min`/`max`.
  */
 export function bboxToViewportRect(
   viewport: PageViewport,
@@ -134,23 +97,13 @@ export function bboxToViewportRect(
 }
 
 /**
- * Convert a {@link BBox} to a pdf.js `scrollPageIntoView` `destArray`.
+ * Bbox → `XYZ` destination tuple for `scrollPageIntoView`. Trailing `null`
+ * preserves the current zoom.
  *
- * The returned shape is the canonical `XYZ` named-destination tuple:
- * `[null, { name: "XYZ" }, x_pdf, y_pdf_top, null]` where `null` for zoom
- * preserves the current scale.
- *
- * Vertical anchor: the bbox's **vertical midpoint** (in normalized
- * coordinates) is converted to PDF user space and used as the `y_pdf_top`
- * argument. This keeps the highlight from being clipped by the viewport's
- * top edge — pdf.js's `scrollPageIntoView` places the `(x, y)` point at the
- * top of the visible area, so we hand it a midpoint and rely on the natural
- * overshoot.
- *
- * Zero-area bboxes (`x0 === x1` or `y0 === y1`) cannot fall back to "vertical
- * midpoint of an empty range" without subtly biasing in one direction; we
- * detect this case and anchor at `y0` instead so callers see the location
- * they asked for verbatim.
+ * Vertical anchor is the bbox midpoint: `scrollPageIntoView` places the
+ * `(x, y)` at the top of the visible area, so a midpoint anchor produces a
+ * natural overshoot that prevents the highlight from clipping the top edge.
+ * Zero-area bboxes fall back to `y0` to avoid biasing the anchor.
  */
 export function bboxToPdfDestArray(
   page: PDFPageProxy,
@@ -170,24 +123,15 @@ export function bboxToPdfDestArray(
   const yAnchorNorm = isZeroArea ? y0 : (y0 + y1) / 2;
   const xPdf = xMin + (xMidNorm / MAX_BBOX_COORD) * pageWidth;
   const yPdf = yMax - (yAnchorNorm / MAX_BBOX_COORD) * pageHeight;
-  // Keep the literal `{ name: "XYZ" }` so consumers (and pdf.js) can match it
-  // by string equality; never reuse a single object across calls — pdf.js
-  // mutates this internally on some paths.
+  // Always emit a fresh `{ name: "XYZ" }` — pdf.js mutates the object
+  // internally on some paths.
   return [null, { name: "XYZ" }, xPdf, yPdf, null];
 }
 
 /**
- * Inverse of {@link bboxToViewportRect}. Converts a viewport-space rectangle
- * back to a normalized integer {@link BBox}.
- *
- * Used primarily by round-trip tests and by future drag-to-highlight UI
- * (selection rect in viewport space → bbox suitable for persisting upstream).
- *
- * Both corners go through `viewport.convertToPdfPoint`; the result is then
- * mapped to normalized coordinates and `Math.round`-ed to integers. Round-trip
- * error is bounded by `±1` per coordinate, dominated by the final rounding
- * step. The function clamps the output to `[0, 1000]` so floating-point drift
- * cannot produce an out-of-range bbox that would later fail `assertBBox`.
+ * Inverse of {@link bboxToViewportRect}. Round-trip error is `±1` per
+ * coordinate, dominated by the final `Math.round`; output is clamped to
+ * `[0, 1000]` so floating-point drift can't produce an out-of-range bbox.
  */
 export function viewportRectToBBox(
   viewport: PageViewport,
@@ -196,7 +140,6 @@ export function viewportRectToBBox(
   const { left, top, width, height } = rect;
   const right = left + width;
   const bottom = top + height;
-  // `convertToPdfPoint` inverts the full transform (rotation × scale × flip).
   const a = viewport.convertToPdfPoint(left, top) as number[];
   const b = viewport.convertToPdfPoint(right, bottom) as number[];
   const aX = a[0] ?? 0;
@@ -210,9 +153,7 @@ export function viewportRectToBBox(
   const yMax = view[3] ?? 0;
   const pageWidth = xMax - xMin;
   const pageHeight = yMax - yMin;
-  // Map BOTH PDF points back to normalized top-left coordinates, then take
-  // `min`/`max` so we recover `(x0, y0)` ≤ `(x1, y1)` regardless of how the
-  // rotation matrix shuffled the corners.
+  // min/max normalizes corner order in case rotation swapped them.
   const aNormX = ((aX - xMin) / pageWidth) * MAX_BBOX_COORD;
   const aNormY = ((yMax - aY) / pageHeight) * MAX_BBOX_COORD;
   const bNormX = ((bX - xMin) / pageWidth) * MAX_BBOX_COORD;

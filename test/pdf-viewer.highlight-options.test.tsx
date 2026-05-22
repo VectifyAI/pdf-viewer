@@ -25,6 +25,8 @@ import { PdfViewer, type PdfViewerHandle } from "../src";
 interface FakeViewer {
   scrollTopWrites: number[];
   scrollPageIntoViewCalls: number;
+  currentScaleWrites: number[];
+  currentScale: number;
   container: HTMLDivElement;
 }
 
@@ -77,6 +79,18 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
     pdfDocument: unknown = null;
     scrollTopWrites: number[] = [];
     scrollPageIntoViewCalls = 0;
+    // currentScale is a real assignable field on the fake so production code's
+    // `viewer.currentScale = 1` (the resetZoom path) lands somewhere we can
+    // assert against.
+    private _currentScale = 1;
+    get currentScale() {
+      return this._currentScale;
+    }
+    set currentScale(value: number) {
+      this._currentScale = value;
+      this.currentScaleWrites.push(value);
+    }
+    currentScaleWrites: number[] = [];
 
     constructor(opts: {
       container: HTMLDivElement;
@@ -484,5 +498,90 @@ describe("<PdfViewer /> — highlight options (fade + topOffset)", () => {
       vi.advanceTimersByTime(800);
     });
     expect(document.querySelector<HTMLDivElement>(".pdfv-highlight")?.style.opacity).toBe("0");
+  });
+
+  // ---------------------------------------------------------------------------
+  // resetZoom
+  // ---------------------------------------------------------------------------
+
+  it("does not touch currentScale when resetZoom is not requested", async () => {
+    const ref = createRef<PdfViewerHandle>();
+    render(<PdfViewer ref={ref} url="/sample.pdf" />);
+    await vi.waitFor(() => expect(viewerInstances.length).toBeGreaterThan(0));
+    const v = viewerInstances[0];
+    if (!v) throw new Error("expected viewer instance");
+    // Simulate the consumer having zoomed in.
+    v.currentScale = 1.5;
+    v.currentScaleWrites.length = 0;
+
+    act(() => ref.current?.scrollToRegion(1, [100, 300, 500, 600]));
+    await vi.waitFor(() => expect(v.scrollTopWrites.length).toBeGreaterThan(0));
+
+    expect(v.currentScaleWrites).toHaveLength(0);
+    expect(v.currentScale).toBe(1.5);
+  });
+
+  it("resets zoom when ScrollToRegionOptions.resetZoom=true", async () => {
+    const ref = createRef<PdfViewerHandle>();
+    render(<PdfViewer ref={ref} url="/sample.pdf" />);
+    await vi.waitFor(() => expect(viewerInstances.length).toBeGreaterThan(0));
+    const v = viewerInstances[0];
+    if (!v) throw new Error("expected viewer instance");
+    v.currentScale = 1.5;
+    v.currentScaleWrites.length = 0;
+
+    act(() => ref.current?.scrollToRegion(1, [100, 300, 500, 600], { resetZoom: true }));
+    await vi.waitFor(() => expect(v.scrollTopWrites.length).toBeGreaterThan(0));
+
+    expect(v.currentScaleWrites).toEqual([1]);
+    expect(v.currentScale).toBe(1);
+  });
+
+  it("respects the highlightResetZoom prop default", async () => {
+    const ref = createRef<PdfViewerHandle>();
+    render(<PdfViewer ref={ref} url="/sample.pdf" highlightResetZoom />);
+    await vi.waitFor(() => expect(viewerInstances.length).toBeGreaterThan(0));
+    const v = viewerInstances[0];
+    if (!v) throw new Error("expected viewer instance");
+    v.currentScale = 2;
+    v.currentScaleWrites.length = 0;
+
+    act(() => ref.current?.scrollToRegion(1, [100, 300, 500, 600]));
+    await vi.waitFor(() => expect(v.scrollTopWrites.length).toBeGreaterThan(0));
+
+    expect(v.currentScaleWrites).toEqual([1]);
+  });
+
+  it("skips the scale write when the viewer is already at 1", async () => {
+    const ref = createRef<PdfViewerHandle>();
+    render(<PdfViewer ref={ref} url="/sample.pdf" />);
+    await vi.waitFor(() => expect(viewerInstances.length).toBeGreaterThan(0));
+    const v = viewerInstances[0];
+    if (!v) throw new Error("expected viewer instance");
+    // currentScale starts at 1 in the fake constructor.
+    v.currentScaleWrites.length = 0;
+
+    act(() => ref.current?.scrollToRegion(1, [100, 300, 500, 600], { resetZoom: true }));
+    await vi.waitFor(() => expect(v.scrollTopWrites.length).toBeGreaterThan(0));
+
+    // The production code guards with `viewer.currentScale !== 1` so an
+    // already-unitary viewer should see no redundant assignment.
+    expect(v.currentScaleWrites).toHaveLength(0);
+  });
+
+  it("per-call resetZoom option overrides the prop default", async () => {
+    const ref = createRef<PdfViewerHandle>();
+    render(<PdfViewer ref={ref} url="/sample.pdf" highlightResetZoom />);
+    await vi.waitFor(() => expect(viewerInstances.length).toBeGreaterThan(0));
+    const v = viewerInstances[0];
+    if (!v) throw new Error("expected viewer instance");
+    v.currentScale = 1.75;
+    v.currentScaleWrites.length = 0;
+
+    act(() => ref.current?.scrollToRegion(1, [100, 300, 500, 600], { resetZoom: false }));
+    await vi.waitFor(() => expect(v.scrollTopWrites.length).toBeGreaterThan(0));
+
+    expect(v.currentScaleWrites).toHaveLength(0);
+    expect(v.currentScale).toBe(1.75);
   });
 });

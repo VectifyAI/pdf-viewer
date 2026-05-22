@@ -1,48 +1,20 @@
 import { version as installedPdfjsVersion } from "pdfjs-dist";
 
-/**
- * The lowest pdf.js version this viewer has been verified against. Used by
- * {@link checkPdfjsVersion} at mount time to surface a one-shot
- * `console.warn` when the consumer's `pdfjs-dist` version is older than what
- * we wrote the code against.
- *
- * The constants are exported so consumers (and our own tests / Storybook
- * stories) can branch on the same source of truth instead of hardcoding the
- * pair in two places.
- */
+/** Lowest pdf.js version this viewer has been verified against. */
 export const EXPECTED_PDFJS_VERSION_MAJOR = 5;
 export const EXPECTED_PDFJS_VERSION_MIN_MINOR = 5;
 
 let alreadyChecked = false;
 
 /**
- * Compare the installed `pdfjs-dist` version to
- * {@link EXPECTED_PDFJS_VERSION_MAJOR}.{@link EXPECTED_PDFJS_VERSION_MIN_MINOR}
- * and surface a `console.warn` when the installed major.minor pair is older.
+ * Warn (once per process) when the installed `pdfjs-dist` major.minor is
+ * older than expected. Loose: patch is ignored. Advisory: never throws —
+ * pdf.js's own errors will surface via {@link PdfDownloadError} /
+ * {@link PdfDecodeError} for genuinely incompatible versions. Warns in prod
+ * too (consumers can pin a bad version after publish).
  *
- * Semantics:
- * - **First call wins**. Subsequent calls within the same process are
- *   no-ops so a remount storm cannot fill the dev console with copies of
- *   the same warning. Tests can reset this with
- *   {@link _resetPdfjsVersionCheckForTests}.
- * - **Loose comparison**. We only compare `major` and `minor`; patch is
- *   ignored. A consumer on `5.7.x` matches an expectation of `5.5`. A
- *   consumer on `5.4.x` triggers the warning; so does `4.x`.
- * - **Warn in production too**. Version drift is real even in prod
- *   (consumers can pin to a bad version after the package is published),
- *   so we don't gate the warning on `isDevEnv()`. The cost is a single
- *   `console.warn` line; the benefit is catching real mismatches in the
- *   field.
- * - **Never throw**. The warning is advisory. If a consumer is on an
- *   incompatible version, pdf.js's own runtime errors will surface
- *   through the {@link PdfDownloadError} / {@link PdfDecodeError} channel
- *   anyway; we don't want this helper to block rendering for what may
- *   well be a benign version skew.
- *
- * @param injectedVersion Optional override for the installed version
- *  string. Defaults to the `version` re-export from `pdfjs-dist`. Used by
- *  tests to simulate mismatched versions without monkey-patching the
- *  module.
+ * @param injectedVersion Override for tests; defaults to `pdfjs-dist`'s
+ *   `version` export.
  */
 export function checkPdfjsVersion(injectedVersion?: string): void {
   if (alreadyChecked) {
@@ -52,8 +24,6 @@ export function checkPdfjsVersion(injectedVersion?: string): void {
 
   const versionString = injectedVersion ?? installedPdfjsVersion;
   if (typeof versionString !== "string" || versionString.length === 0) {
-    // pdfjs-dist normally exposes `version` as a string; if it ever stops
-    // doing so, log once so we notice and update the helper, then return.
     console.warn(
       "[@pageindex/pdf-viewer] Could not read pdfjs-dist version. Skipping version check.",
     );
@@ -81,22 +51,12 @@ export function checkPdfjsVersion(injectedVersion?: string): void {
   );
 }
 
-/**
- * Internal: reset the one-shot guard so tests can re-run
- * {@link checkPdfjsVersion} deterministically. Not part of the public API.
- *
- * @internal
- */
+/** @internal Reset the one-shot guard for tests. */
 export function _resetPdfjsVersionCheckForTests(): void {
   alreadyChecked = false;
 }
 
-/**
- * Pure helper extracted for testability. Returns whether `major.minor` is
- * `>=` the expected pair using lexicographic comparison.
- *
- * @internal
- */
+/** @internal Pure helper extracted for testability. */
 export function isVersionSatisfied(major: number, minor: number): boolean {
   if (major > EXPECTED_PDFJS_VERSION_MAJOR) {
     return true;
@@ -108,9 +68,7 @@ export function isVersionSatisfied(major: number, minor: number): boolean {
 }
 
 function parseMajorMinor(versionString: string): { major: number; minor: number } | null {
-  // pdf.js publishes plain `MAJOR.MINOR.PATCH` strings (e.g. "5.7.284"). We
-  // tolerate suffixes like "-beta" by matching at the start with a leading
-  // anchor — a malformed string returns null instead of throwing.
+  // Anchored match tolerates suffixes like "-beta"; malformed strings return null.
   const match = /^(\d+)\.(\d+)/.exec(versionString);
   if (!match) {
     return null;
