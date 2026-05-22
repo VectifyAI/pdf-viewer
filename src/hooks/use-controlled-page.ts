@@ -46,14 +46,49 @@ export function useControlledPage(options: UseControlledPageOptions): Controlled
 
   const pendingGoToPageRef = useRef<number | undefined>(undefined);
 
+  // pdf.js populates `_pages` and dispatches `pagesinit` asynchronously
+  // inside `setDocument` — `onViewerReady` (which seeds our `pdfViewer`
+  // state) fires BEFORE that. Writing `pdfViewer.currentPageNumber = N`
+  // in that window crashes pdf.js: its setter calls `#scrollIntoView`,
+  // which destructures `.div` off `getPageView(N - 1)` and explodes when
+  // the page view isn't there yet. The ref gates every write so an early
+  // `defaultPage` / controlled prop / imperative jump queues and flushes
+  // on `pagesinit`.
+  const pagesReadyRef = useRef(false);
+
   // Latest-callback refs let listeners stay subscribed without re-binding.
   const onPageChangeRef = useRef(onPageChange);
   onPageChangeRef.current = onPageChange;
   const onTotalPagesChangeRef = useRef(onTotalPagesChange);
   onTotalPagesChangeRef.current = onTotalPagesChange;
 
+  // Stable ref so the dispatcher always sees the live viewer without
+  // needing to be re-bound on every render (which would force the
+  // `useExternalEffect`s below to re-subscribe).
+  const pdfViewerRef = useRef<PDFViewer | null>(pdfViewer);
+  pdfViewerRef.current = pdfViewer;
+
+  /**
+   * Single write path for `currentPageNumber`. Queues until pdf.js is
+   * actually ready to scroll, then writes; updating
+   * `lastDispatchedRef` is unconditional so the controlled-prop effect's
+   * loop-back guard still works while we're queued.
+   */
+  const dispatchPageRef = useRef<(page: number) => void>(() => {});
+  dispatchPageRef.current = (page: number) => {
+    lastDispatchedRef.current = page;
+    const viewer = pdfViewerRef.current;
+    if (!viewer || !pagesReadyRef.current) {
+      pendingGoToPageRef.current = page;
+      return;
+    }
+    pendingGoToPageRef.current = undefined;
+    viewer.currentPageNumber = page;
+  };
+
   useExternalEffect(() => {
     if (!pdfViewer) {
+      pagesReadyRef.current = false;
       return;
     }
     const eventBus = pdfViewer.eventBus;
@@ -74,12 +109,37 @@ export function useControlledPage(options: UseControlledPageOptions): Controlled
       }
     };
 
+    const flushPending = () => {
+      const queued = pendingGoToPageRef.current;
+      if (queued == null) return;
+      pendingGoToPageRef.current = undefined;
+      pdfViewer.currentPageNumber = queued;
+    };
+
+    const handlePagesInit = () => {
+      pagesReadyRef.current = true;
+      flushPending();
+    };
+
     eventBus.on("pagechanging", handlePageChanging);
     eventBus.on("pagesloaded", handlePagesLoaded);
+    eventBus.on("pagesinit", handlePagesInit);
+
+    // `pagesinit` may have already fired before this effect registered
+    // (pdf.js's async `setDocument` can resolve before React commits).
+    // Probe sync: `getPageView(0)` returns the first `PDFPageView` only
+    // after `_pages` is populated; fall back to `pagesCount > 0` for test
+    // doubles that don't implement `getPageView`.
+    if (probePagesReady(pdfViewer)) {
+      pagesReadyRef.current = true;
+      flushPending();
+    }
 
     return () => {
+      pagesReadyRef.current = false;
       eventBus.off("pagechanging", handlePageChanging);
       eventBus.off("pagesloaded", handlePagesLoaded);
+      eventBus.off("pagesinit", handlePagesInit);
     };
   }, [pdfViewer]);
 
@@ -93,24 +153,10 @@ export function useControlledPage(options: UseControlledPageOptions): Controlled
       return;
     }
     if (defaultPage != null && defaultPage >= 1) {
-      lastDispatchedRef.current = defaultPage;
-      pdfViewer.currentPageNumber = defaultPage;
       defaultPageAppliedRef.current = true;
+      dispatchPageRef.current(defaultPage);
     }
   }, [pdfViewer, defaultPage, currentPage]);
-
-  // Flush imperative requests issued before the viewer existed.
-  useExternalEffect(() => {
-    if (!pdfViewer) {
-      return;
-    }
-    const pending = pendingGoToPageRef.current;
-    if (pending != null) {
-      lastDispatchedRef.current = pending;
-      pdfViewer.currentPageNumber = pending;
-      pendingGoToPageRef.current = undefined;
-    }
-  }, [pdfViewer]);
 
   useExternalEffect(() => {
     if (!pdfViewer || currentPage == null || currentPage < 1) {
@@ -119,27 +165,18 @@ export function useControlledPage(options: UseControlledPageOptions): Controlled
     if (currentPage === lastDispatchedRef.current) {
       return;
     }
-    lastDispatchedRef.current = currentPage;
-    pdfViewer.currentPageNumber = currentPage;
+    dispatchPageRef.current(currentPage);
   }, [pdfViewer, currentPage]);
 
-  const goToPage = useCallback(
-    (page: number) => {
-      if (typeof page !== "number" || page < 1) {
-        return;
-      }
-      if (!pdfViewer) {
-        pendingGoToPageRef.current = page;
-        return;
-      }
-      if (page === lastDispatchedRef.current) {
-        return;
-      }
-      lastDispatchedRef.current = page;
-      pdfViewer.currentPageNumber = page;
-    },
-    [pdfViewer],
-  );
+  const goToPage = useCallback((page: number) => {
+    if (typeof page !== "number" || page < 1) {
+      return;
+    }
+    if (page === lastDispatchedRef.current) {
+      return;
+    }
+    dispatchPageRef.current(page);
+  }, []);
 
   const getCurrentPage = useCallback(
     () => (pdfViewer ? pdfViewer.currentPageNumber : 0),
@@ -149,4 +186,19 @@ export function useControlledPage(options: UseControlledPageOptions): Controlled
   const getTotalPages = useCallback(() => (pdfViewer ? pdfViewer.pagesCount : 0), [pdfViewer]);
 
   return { goToPage, getCurrentPage, getTotalPages };
+}
+
+function probePagesReady(viewer: PDFViewer): boolean {
+  // Tests with minimal mocks may omit `getPageView`; treat a populated
+  // `pagesCount` as the next-best ready signal there.
+  const getPageView = (viewer as unknown as { getPageView?: (index: number) => unknown })
+    .getPageView;
+  if (typeof getPageView !== "function") {
+    return (viewer.pagesCount ?? 0) > 0;
+  }
+  try {
+    return Boolean(getPageView.call(viewer, 0));
+  } catch {
+    return false;
+  }
 }
