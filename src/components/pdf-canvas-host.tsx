@@ -5,6 +5,14 @@ import { type CSSProperties, useRef } from "react";
 import { useMountEffect } from "../hooks/use-mount-effect";
 import type { PdfViewerProps } from "../types";
 
+// `drawingDelay` defers the canvas re-render until the gesture settles —
+// CSS transform handles interim frames. 400 ms matches pdf.js's own viewer.
+const PINCH_DRAWING_DELAY_MS = 400;
+// Clamp per-frame wheel delta so a single coarse-mouse tick can't multiply
+// scale by more than ~50%.
+const WHEEL_DELTA_CLAMP = 50;
+const WHEEL_SCALE_SENSITIVITY = 0.01;
+
 // `TextLayerMode` constants aren't in `pdf_viewer.mjs`'s public exports;
 // the numeric values have been stable since pdf.js 4.x.
 const TextLayerMode = {
@@ -31,6 +39,11 @@ interface PdfCanvasHostProps {
   onViewerReady?: (viewer: PDFViewer) => void;
   /** Raw `scrollTop`; consumer decides on debouncing. */
   onScroll?: (offset: number) => void;
+  /**
+   * Wire 2-finger touch pinch (mobile/tablet) and Ctrl+wheel / trackpad
+   * pinch (desktop) to `pdfViewer.updateScale`. Default `true`.
+   */
+  enablePinchZoom?: boolean;
 }
 
 /**
@@ -45,7 +58,10 @@ export function PdfCanvasHost({
   className,
   onViewerReady,
   onScroll,
+  enablePinchZoom = true,
 }: PdfCanvasHostProps) {
+  const enablePinchZoomRef = useRef(enablePinchZoom);
+  enablePinchZoomRef.current = enablePinchZoom;
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
   // Latest-callback refs let listeners stay subscribed (StrictMode-safe).
@@ -119,9 +135,44 @@ export function PdfCanvasHost({
     });
     resizeObserver.observe(container);
 
+    // Touchscreen pinch via pdf.js's own `TouchManager`; trackpad +
+    // Ctrl+wheel via a local handler. Both call `updateScale`.
+    const pinchAbortController = new AbortController();
+    const touchManager = createTouchManager({
+      container,
+      signal: pinchAbortController.signal,
+      isPinchingDisabled: () => !enablePinchZoomRef.current,
+      onPinching: (origin, pDistance, distance) => {
+        if (pDistance <= 0) return;
+        pdfViewer.updateScale({
+          scaleFactor: distance / pDistance,
+          origin,
+          drawingDelay: PINCH_DRAWING_DELAY_MS,
+        });
+      },
+    });
+
+    const handleWheel = (event: WheelEvent) => {
+      if (!enablePinchZoomRef.current || !event.ctrlKey) return;
+      event.preventDefault();
+      const delta = Math.max(-WHEEL_DELTA_CLAMP, Math.min(WHEEL_DELTA_CLAMP, event.deltaY));
+      const scaleFactor = 1 - delta * WHEEL_SCALE_SENSITIVITY;
+      pdfViewer.updateScale({
+        scaleFactor,
+        origin: [event.clientX, event.clientY],
+        drawingDelay: PINCH_DRAWING_DELAY_MS,
+      });
+    };
+    // `passive: false` so `preventDefault` actually suppresses the
+    // browser's default Ctrl+wheel page zoom.
+    container.addEventListener("wheel", handleWheel, { passive: false });
+
     return () => {
       resizeObserver.disconnect();
       container.removeEventListener("scroll", handleScroll);
+      container.removeEventListener("wheel", handleWheel);
+      pinchAbortController.abort();
+      touchManager?.destroy();
       pdfViewer.cleanup();
     };
   });
@@ -131,4 +182,29 @@ export function PdfCanvasHost({
       <div ref={viewerRef} className="pdfViewer" />
     </div>
   );
+}
+
+interface TouchManagerLike {
+  destroy(): void;
+}
+
+interface CreateTouchManagerArgs {
+  container: HTMLElement;
+  signal: AbortSignal;
+  isPinchingDisabled: () => boolean;
+  onPinching: (origin: [number, number], pDistance: number, distance: number) => void;
+}
+
+type TouchManagerCtor = new (args: CreateTouchManagerArgs) => TouchManagerLike;
+
+// pdf.js sets `globalThis.pdfjsLib` at load time; pulling `TouchManager`
+// off it avoids a static import that vitest's `vi.mock("pdfjs-dist")`
+// would otherwise force every test suite to stub.
+function createTouchManager(args: CreateTouchManagerArgs): TouchManagerLike | null {
+  const lib = (globalThis as { pdfjsLib?: { TouchManager?: TouchManagerCtor } }).pdfjsLib;
+  const Ctor = lib?.TouchManager;
+  if (typeof Ctor !== "function") {
+    return null;
+  }
+  return new Ctor(args);
 }

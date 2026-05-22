@@ -96,6 +96,14 @@ export interface PdfViewerProps {
   highlightResetZoom?: boolean;
 
   /**
+   * Wire 2-finger touchscreen pinch and Ctrl+wheel / trackpad pinch to
+   * `pdfViewer.updateScale`. Default `true`. Set `false` when a consumer
+   * owns global zoom gestures and doesn't want the viewer to intercept
+   * wheel events.
+   */
+  enablePinchZoom?: boolean;
+
+  /**
    * Replace the default `.pdfv-highlight` div. The returned node is portalled
    * into the same target with the same positioning. Return `null` to suppress
    * the visual entirely.
