@@ -133,9 +133,7 @@ describe("usePdfContext", () => {
     // triggering the throw path here.
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      expect(() => render(<ThrowingProbe />)).toThrow(
-        /usePdfContext must be used within <PdfViewer>/,
-      );
+      expect(() => render(<ThrowingProbe />)).toThrow(/must be used within <PdfViewer>/);
     } finally {
       errSpy.mockRestore();
     }

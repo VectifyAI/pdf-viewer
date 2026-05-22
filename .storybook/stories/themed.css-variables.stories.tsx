@@ -15,12 +15,14 @@ export default meta;
 type Story = StoryObj<typeof PdfViewer>;
 
 /**
- * Demonstrates theme overrides via CSS variables. The wrapper sets
- * `--pdfv-border`, `--pdfv-toolbar-bg`, `--pdfv-toolbar-fg`,
- * `--pdfv-highlight-color`, and `--pdfv-background` — each plumbs through
- * the corresponding `:where(.pdfv-*)` rule without a remount. Edit the
- * style block in the story source to see the changes take effect live in
- * dev mode.
+ * Demonstrates the two remaining CSS variables exposed by the headless
+ * library — `--pdfv-background` (container backdrop) and
+ * `--pdfv-highlight-color` (default highlight tint). Every other variable
+ * lived on built-in chrome and is now consumer-owned (since the consumer
+ * owns the chrome).
+ *
+ * Wrap the viewer in any element that defines the variables to recolor
+ * without touching package CSS.
  */
 export const CssVariables: Story = {
   args: {
@@ -32,23 +34,12 @@ export const CssVariables: Story = {
         {
           position: "absolute",
           inset: 0,
-          // CSS variables defined inline so storybook's args panel can later
-          // be wired to drive them via a controls panel if desired. They
-          // override the defaults baked into `src/styles.css`.
-          "--pdfv-border": "#7c3aed",
-          "--pdfv-toolbar-bg": "#1e1b4b",
-          "--pdfv-toolbar-fg": "#e0e7ff",
-          "--pdfv-toolbar-button-bg": "#312e81",
-          "--pdfv-toolbar-button-hover-bg": "#3730a3",
           "--pdfv-background": "#0f172a",
-          "--pdfv-focus-ring": "#a78bfa",
-          "--pdfv-highlight-color": "rgb(196 181 253 / 0.4)",
+          "--pdfv-highlight-color": "rgb(196 181 253 / 0.45)",
         } as React.CSSProperties
       }
     >
-      <PdfViewer {...args}>
-        <PdfViewer.Toolbar />
-      </PdfViewer>
+      <PdfViewer {...args} />
     </div>
   ),
 };

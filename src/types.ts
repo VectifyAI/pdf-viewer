@@ -151,17 +151,62 @@ export interface PdfViewerProps {
   highlightTopOffsetRatio?: number;
 
   /**
-   * Slot for static subcomponents (`PdfViewer.Toolbar`, …) and for custom
-   * loading UI.
+   * Override the visual representation of the active highlight.
    *
-   * Once the document has loaded, `children` is rendered as-is below the
-   * canvas host (where P5 will place toolbars). **Before** the document has
-   * loaded, providing `children` opts out of the default `<PdfSkeleton />` —
-   * consumers can supply their own placeholder (text, spinner, design-system
-   * specific skeleton, etc.) and it will be shown until the document
-   * resolves.
+   * When omitted, the viewer renders the default `.pdfv-highlight` div
+   * (positioned + styled by `src/styles.css` and the
+   * `--pdfv-highlight-color` CSS variable). When provided, the returned
+   * node is portalled into the same target with the same positioning props
+   * — the consumer decides the DOM and visual style.
+   *
+   * Return `null` to suppress the visual entirely (useful when the consumer
+   * owns the highlight DOM through a sibling portal driven by the live
+   * `scrollToRegion` call's `bbox`).
+   */
+  renderHighlight?: (info: HighlightRenderInfo) => ReactNode;
+
+  /**
+   * Slot for arbitrary consumer UI rendered inside the viewer container.
+   *
+   * Once the document has loaded, `children` is rendered as a sibling of
+   * the canvas — consumers typically place their own toolbars, sidebars,
+   * floating controls here (all of which can read state through the
+   * granular hooks). **Before** the document has loaded, `children` is the
+   * loading-state slot: whatever node is provided is shown until the
+   * document resolves. When `children` is omitted during loading the viewer
+   * renders an empty `aria-busy` container.
    */
   children?: ReactNode;
+}
+
+/**
+ * Information passed to {@link PdfViewerProps.renderHighlight} when the
+ * viewer needs to paint the active highlight.
+ *
+ * `rect` is in CSS pixels relative to the portal target's content frame —
+ * apply it as `position: absolute; left/top/width/height` (with no extra
+ * transform) on the returned node to land in the same place as the default
+ * `.pdfv-highlight` div would.
+ *
+ * `fading` and `fadeDurationMs` are forwarded so consumers can replicate
+ * the built-in fade behaviour (`opacity` + `transition`) or substitute a
+ * different animation strategy.
+ */
+export interface HighlightRenderInfo {
+  /** 1-based page number this highlight lives on. */
+  page: number;
+  /** Original normalized bbox passed to `scrollToRegion`. */
+  bbox: BBox;
+  /** Position in portal-target content coordinates (CSS pixels). */
+  rect: { left: number; top: number; width: number; height: number };
+  /**
+   * `true` after the auto-fade timer fires. The consumer is responsible for
+   * the visual fade (e.g. by transitioning `opacity` to 0); the viewer
+   * tears the overlay down `fadeDurationMs` after `fading` flips.
+   */
+  fading: boolean;
+  /** Duration (ms) of the fade window. Matches the consumer-side prop. */
+  fadeDurationMs: number;
 }
 
 /**

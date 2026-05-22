@@ -24,3 +24,4 @@ test/fixtures/large.pdf
 # and Storybook addons drop PNGs here while iterating on overlay / topOffset
 # layout; they are not meant to be tracked.
 .storybook/screenshots/
+.storybook/snapshots/

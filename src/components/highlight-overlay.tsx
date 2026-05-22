@@ -1,11 +1,11 @@
 import type { PageViewport } from "pdfjs-dist";
 import type { PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useExternalEffect } from "../hooks/use-external-effect";
 import { bboxToViewportRect } from "../lib/coords";
-import type { BBox } from "../types";
+import type { BBox, HighlightRenderInfo } from "../types";
 
 /**
  * Snapshot of what we need to position the overlay during a single render.
@@ -61,6 +61,12 @@ interface HighlightOverlayProps {
    * initial show (snap to 1) and the fade-out (drop to 0). Default: `1000`.
    */
   fadeDurationMs?: number;
+  /**
+   * Optional consumer override: replace the default `.pdfv-highlight` div
+   * with arbitrary JSX. Receives the computed placement / fade state so the
+   * consumer doesn't need to re-derive geometry.
+   */
+  renderHighlight?: (info: HighlightRenderInfo) => ReactNode;
 }
 
 /**
@@ -101,6 +107,7 @@ export function HighlightOverlay({
   bbox,
   fading = false,
   fadeDurationMs = 1000,
+  renderHighlight,
 }: HighlightOverlayProps) {
   const [snapshot, setSnapshot] = useState<OverlaySnapshot | null>(null);
   const [isInView, setIsInView] = useState(true);
@@ -182,7 +189,11 @@ export function HighlightOverlay({
   }
 
   const placement = computePlacement(snapshot, bbox);
-  return createPortal(
+  // Consumer-supplied renderer wins; the default is the built-in
+  // `.pdfv-highlight` div with the CSS-variable-driven appearance.
+  const node = renderHighlight ? (
+    renderHighlight({ page, bbox, rect: placement, fading, fadeDurationMs })
+  ) : (
     <div
       className="pdfv-highlight"
       data-pdfv-highlight-page={page}
@@ -195,9 +206,12 @@ export function HighlightOverlay({
         opacity: fading ? 0 : 1,
         transition: `opacity ${fadeDurationMs}ms ease-out`,
       }}
-    />,
-    snapshot.portalTarget,
+    />
   );
+  if (node === null || node === undefined) {
+    return null;
+  }
+  return createPortal(node, snapshot.portalTarget);
 }
 
 /**

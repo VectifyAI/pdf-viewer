@@ -1,11 +1,10 @@
 import "./styles.css";
 
-export { PageIndicator } from "./components/page-indicator";
-export { PdfSkeleton } from "./components/pdf-skeleton";
-export { RotationControl } from "./components/rotation-control";
-export { Toolbar } from "./components/toolbar";
-export { ZoomControls } from "./components/zoom-controls";
-export { type PdfContextValue, usePdfContext } from "./context/pdf-context";
+export { type PdfContextValue, usePdfContext } from "./hooks/use-pdf-context";
+export { usePdfDocument } from "./hooks/use-pdf-document";
+export { usePdfPage } from "./hooks/use-pdf-page";
+export { usePdfRotation } from "./hooks/use-pdf-rotation";
+export { usePdfZoom } from "./hooks/use-pdf-zoom";
 export {
   classifyPdfError,
   PdfCorsError,
@@ -21,6 +20,7 @@ export { configurePdfWorker } from "./lib/worker";
 export { PdfViewer } from "./pdf-viewer";
 export type {
   BBox,
+  HighlightRenderInfo,
   PdfTextBlock,
   PdfViewerHandle,
   PdfViewerProps,
