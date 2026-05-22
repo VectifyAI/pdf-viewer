@@ -34,7 +34,8 @@
   background-color: var(--pdfv-highlight-color, rgb(147 197 253 / 0.5));
   border-radius: 2px;
   pointer-events: none;
-  transition: opacity 150ms ease-out;
+  /* opacity + transition are driven by inline style on the overlay so the
+     consumer can tune `highlightFadeDurationMs` without a CSS override. */
 }
 
 /*

@@ -61,6 +61,17 @@ class OffscreenCanvasStub {
   }
 }
 
+// `PdfCanvasHost` mounts a `ResizeObserver` against the viewer container so
+// pages reflow when the container resizes. jsdom does not ship one, so we
+// provide an inert stub — the resize-driven reflow path is exercised only in
+// real browsers (Storybook visual tests), not unit tests. Tests that need to
+// observe resize callbacks can override `globalThis.ResizeObserver` per-suite.
+class ResizeObserverStub {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+
 // `HighlightOverlay` uses `IntersectionObserver` to drop the overlay when its
 // page leaves the pdfjs LRU buffer. jsdom does not ship one, so we provide a
 // minimal stub that fires a single "currently intersecting" entry on observe
@@ -109,3 +120,4 @@ globals.DOMMatrix ??= DOMMatrixStub;
 globals.Path2D ??= Path2DStub;
 globals.OffscreenCanvas ??= OffscreenCanvasStub;
 globals.IntersectionObserver ??= IntersectionObserverStub;
+globals.ResizeObserver ??= ResizeObserverStub;

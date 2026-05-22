@@ -38,6 +38,14 @@ interface HighlightShellProps {
    * — drives the RapidSwitch story which iterates through every block.
    */
   rapidSwitchIntervalMs?: number;
+  /** Forward to `<PdfViewer highlightAutoFadeMs>`. */
+  highlightAutoFadeMs?: number;
+  /** Forward to `<PdfViewer highlightFadeDurationMs>`. */
+  highlightFadeDurationMs?: number;
+  /** Forward to `<PdfViewer highlightTopOffset>`. */
+  highlightTopOffset?: number;
+  /** Forward to `<PdfViewer highlightTopOffsetRatio>`. */
+  highlightTopOffsetRatio?: number;
 }
 
 function HighlightShell({
@@ -47,6 +55,10 @@ function HighlightShell({
   initialRotation = 0,
   initialZoom = 1,
   rapidSwitchIntervalMs,
+  highlightAutoFadeMs,
+  highlightFadeDurationMs,
+  highlightTopOffset,
+  highlightTopOffsetRatio,
 }: HighlightShellProps) {
   const viewerRef = useRef<PdfViewerHandle>(null);
   const [activeBlock, setActiveBlock] = useState<string | null>(null);
@@ -189,7 +201,15 @@ function HighlightShell({
         ) : null}
       </aside>
       <div style={{ position: "relative", overflow: "hidden" }}>
-        <PdfViewer ref={viewerRef} url={url} onLoadSuccess={() => setReady(true)} />
+        <PdfViewer
+          ref={viewerRef}
+          url={url}
+          onLoadSuccess={() => setReady(true)}
+          highlightAutoFadeMs={highlightAutoFadeMs}
+          highlightFadeDurationMs={highlightFadeDurationMs}
+          highlightTopOffset={highlightTopOffset}
+          highlightTopOffsetRatio={highlightTopOffsetRatio}
+        />
         {ready ? (
           <PostLoadActions
             viewerRef={viewerRef}
@@ -442,5 +462,83 @@ export const RapidSwitch: Story = {
     url: "/sample.pdf",
     blocks: RAPID_SWITCH_BLOCKS,
     rapidSwitchIntervalMs: 100,
+  },
+};
+
+/**
+ * Click a block — the highlight is shown for `highlightAutoFadeMs` (1000ms)
+ * and then fades out over `highlightFadeDurationMs` (1000ms). At the end
+ * the overlay is removed from the DOM, not just transparent. Click another
+ * block: any in-flight fade for the previous highlight is cancelled.
+ */
+export const AutoFade: Story = {
+  name: "AutoFade / Default 1s + 1s",
+  args: {
+    url: "/sample.pdf",
+    blocks: MULTIPAGE_BLOCKS,
+    highlightAutoFadeMs: 1000,
+    highlightFadeDurationMs: 1000,
+  },
+};
+
+/**
+ * Same content, but with a long display (3s) and a fast 200ms fade. Useful
+ * for inspecting the start-of-fade frame.
+ */
+export const AutoFadeLong: Story = {
+  name: "AutoFade / Long display, fast fade",
+  args: {
+    url: "/sample.pdf",
+    blocks: MULTIPAGE_BLOCKS,
+    highlightAutoFadeMs: 3000,
+    highlightFadeDurationMs: 200,
+  },
+};
+
+/**
+ * Fixed-pixel top offset: after scrollToRegion, the highlight lands
+ * `highlightTopOffset` (here 120 px) below the viewport's top edge. Useful
+ * when a host renders a sticky toolbar / tab bar above the viewer.
+ *
+ * Verify by clicking each block: the blue overlay should never touch the
+ * top edge of the page; there should be ~120 px of breathing room above it.
+ */
+export const TopOffsetPixels: Story = {
+  name: "TopOffset / 120px",
+  args: {
+    url: "/sample.pdf",
+    blocks: MULTIPAGE_BLOCKS,
+    highlightTopOffset: 120,
+  },
+};
+
+/**
+ * Ratio top offset: reserve 1/3 of the viewer's client height above the
+ * highlight. Resize the storybook canvas — the offset re-computes on every
+ * `scrollToRegion`, so the highlight stays ~1/3 of the way down regardless
+ * of the container size.
+ */
+export const TopOffsetRatio: Story = {
+  name: "TopOffset / Ratio 1/3",
+  args: {
+    url: "/sample.pdf",
+    blocks: MULTIPAGE_BLOCKS,
+    highlightTopOffsetRatio: 1 / 3,
+  },
+};
+
+/**
+ * Both fade + offset together — what the pageindex-chat shim configures by
+ * default. Behaviour to confirm: highlight lands ~1/3 down, displays for 1 s,
+ * then fades over 1 s.
+ */
+export const FadePlusOffset: Story = {
+  name: "Fade + Offset (shim defaults)",
+  args: {
+    url: "/sample.pdf",
+    blocks: MULTIPAGE_BLOCKS,
+    highlightAutoFadeMs: 1000,
+    highlightFadeDurationMs: 1000,
+    highlightTopOffsetRatio: 1 / 3,
   },
 };

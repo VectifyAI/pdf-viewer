@@ -19,4 +19,10 @@ export {
 } from "./lib/version";
 export { configurePdfWorker } from "./lib/worker";
 export { PdfViewer } from "./pdf-viewer";
-export type { BBox, PdfTextBlock, PdfViewerHandle, PdfViewerProps } from "./types";
+export type {
+  BBox,
+  PdfTextBlock,
+  PdfViewerHandle,
+  PdfViewerProps,
+  ScrollToRegionOptions,
+} from "./types";

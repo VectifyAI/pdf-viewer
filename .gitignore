@@ -19,3 +19,8 @@ docs/
 test/fixtures/large.pdf
 .storybook/public/large.pdf
 .storybook/public/not-a-pdf.txt
+
+# Ad-hoc Storybook visual debug captures. Manual `playwright`-driven scripts
+# and Storybook addons drop PNGs here while iterating on overlay / topOffset
+# layout; they are not meant to be tracked.
+.storybook/screenshots/

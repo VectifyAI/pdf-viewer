@@ -12,12 +12,16 @@ import { PdfViewer, type PdfViewerHandle } from "../src";
 // 1. `pdfDocument.getPage(n)` — returns a `PDFPageProxy`-shaped object with
 //    a `view` array in PDF user space. We hand back one whose `view` matches
 //    A4 portrait so the coords math is predictable.
-// 2. `pdfViewer.scrollPageIntoView({ pageNumber, destArray, ... })` — the
-//    actual side effect under test. We capture call args verbatim.
+// 2. Scroll side effect. The viewer takes a direct path by default
+//    (writing `container.scrollTop` based on live DOM geometry); the
+//    fallback path calls `pdfViewer.scrollPageIntoView` when the page view's
+//    DOM isn't usable yet. We capture both surfaces so individual tests can
+//    assert against whichever path they target.
 // 3. `pdfViewer.getPageView(idx)` — used by `<HighlightOverlay />` to find
 //    the page container and current viewport. The fake returns a div + a
 //    viewport whose only obligation is to round-trip through the coord
-//    helpers; we mock the relevant methods minimally.
+//    helpers; we mock the relevant methods minimally. When `pageViewMissing`
+//    is toggled, the fake returns `undefined` to force the fallback path.
 
 // Captured `scrollPageIntoView` argument shape.
 interface ViewerArgs {
@@ -28,6 +32,9 @@ interface ViewerArgs {
 
 interface FakeViewer {
   scrollCalls: ViewerArgs[];
+  scrollTopWrites: number[];
+  pageViewMissing: boolean;
+  container: HTMLDivElement;
 }
 
 // Tracks every fake `PDFViewer` we construct so individual tests can grab a
@@ -85,6 +92,14 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
     cleanup = vi.fn();
     pdfDocument: unknown = null;
     scrollCalls: ViewerArgs[] = [];
+    /** Every `container.scrollTop = N` write performed by the viewer impl. */
+    scrollTopWrites: number[] = [];
+    /**
+     * When true, `getPageView` returns `undefined` to force the fallback
+     * `scrollPageIntoView` path. Individual tests flip this before calling
+     * `scrollToRegion` to exercise the legacy code path.
+     */
+    pageViewMissing = false;
 
     constructor(opts: {
       container: HTMLDivElement;
@@ -94,6 +109,24 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
       this.container = opts.container;
       this.viewer = opts.viewer;
       this.eventBus = opts.eventBus;
+      // jsdom doesn't lay out, but our direct-scroll impl reads/writes
+      // `container.scrollTop`. Install a property accessor that records every
+      // assignment so tests can assert without scraping the DOM.
+      let scrollTop = 0;
+      Object.defineProperty(this.container, "scrollTop", {
+        configurable: true,
+        get: () => scrollTop,
+        set: (next: number) => {
+          scrollTop = next;
+          this.scrollTopWrites.push(next);
+        },
+      });
+      // Same trick for `clientHeight` so `topOffsetRatio` can compute against
+      // a stable viewport size.
+      Object.defineProperty(this.container, "clientHeight", {
+        configurable: true,
+        get: () => 600,
+      });
       viewerInstances.push(this as never);
     }
 
@@ -104,6 +137,9 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
     private pageDivs = new Map<number, HTMLElement>();
 
     getPageView(idx: number) {
+      if (this.pageViewMissing) {
+        return undefined;
+      }
       // Return a minimal page view whose `div` is a real element (so
       // ReactDOM.createPortal can attach), and whose `viewport` has only
       // the methods coords.ts needs. The viewport math is not exercised
@@ -157,16 +193,40 @@ describe("<PdfViewer /> — scrollToRegion", () => {
     document.body.replaceChildren();
   });
 
-  it("invokes pdfViewer.scrollPageIntoView with the bbox's PDF-space destArray", async () => {
+  it("writes container.scrollTop on the direct-scroll path (page view available)", async () => {
     const ref = createRef<PdfViewerHandle>();
     render(<PdfViewer ref={ref} url="/sample.pdf" />);
 
     await waitFor(() => expect(viewerInstances.length).toBeGreaterThan(0));
-    const v = viewerInstances[0] as { scrollCalls: ViewerArgs[] } | undefined;
+    const v = viewerInstances[0];
     if (!v) throw new Error("expected a viewer instance");
 
     // Drive the imperative call from outside React the way real consumers
     // would: a click handler or effect that holds the ref.
+    act(() => ref.current?.scrollToRegion(3, [200, 400, 600, 800]));
+
+    // Direct path: a single `container.scrollTop = N` write, and pdf.js's
+    // own `scrollPageIntoView` is NOT invoked.
+    await waitFor(() => expect(v.scrollTopWrites.length).toBeGreaterThanOrEqual(1));
+    expect(v.scrollCalls.length).toBe(0);
+    // No `topOffset` was passed so the bbox top should land flush with the
+    // container's viewport top (== 0) modulo the page's own offset within
+    // the viewer element. In jsdom layout is a no-op so the math is
+    // viewport-only.
+    expect(v.scrollTopWrites[0]).toBeGreaterThanOrEqual(0);
+  });
+
+  it("falls back to scrollPageIntoView with the bbox's PDF-space destArray when getPageView returns undefined", async () => {
+    const ref = createRef<PdfViewerHandle>();
+    render(<PdfViewer ref={ref} url="/sample.pdf" />);
+
+    await waitFor(() => expect(viewerInstances.length).toBeGreaterThan(0));
+    const v = viewerInstances[0];
+    if (!v) throw new Error("expected a viewer instance");
+
+    // Force the page view's DOM to look "not ready yet" so the impl falls
+    // back to pdf.js's own scroll API.
+    v.pageViewMissing = true;
     act(() => ref.current?.scrollToRegion(3, [200, 400, 600, 800]));
 
     await waitFor(() => expect(v.scrollCalls.length).toBe(1));

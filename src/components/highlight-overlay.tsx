@@ -50,6 +50,17 @@ interface HighlightOverlayProps {
   page: number;
   /** Normalized bounding box (top-left origin, Y down, 0..1000). */
   bbox: BBox;
+  /**
+   * When `true`, fade the overlay out (drives `opacity` to 0). Used by the
+   * auto-fade path in `PdfViewer`: parent sets `fading` after
+   * `autoFadeAfterMs` and unmounts the overlay after the fade completes.
+   */
+  fading?: boolean;
+  /**
+   * Duration of the `opacity` CSS transition in ms. Active in both the
+   * initial show (snap to 1) and the fade-out (drop to 0). Default: `1000`.
+   */
+  fadeDurationMs?: number;
 }
 
 /**
@@ -84,7 +95,13 @@ interface HighlightOverlayProps {
  * We do NOT subscribe to `pagechanging`: scrolling does not affect overlay
  * geometry, only visibility, which `IntersectionObserver` covers.
  */
-export function HighlightOverlay({ pdfViewer, page, bbox }: HighlightOverlayProps) {
+export function HighlightOverlay({
+  pdfViewer,
+  page,
+  bbox,
+  fading = false,
+  fadeDurationMs = 1000,
+}: HighlightOverlayProps) {
   const [snapshot, setSnapshot] = useState<OverlaySnapshot | null>(null);
   const [isInView, setIsInView] = useState(true);
 
@@ -169,11 +186,14 @@ export function HighlightOverlay({ pdfViewer, page, bbox }: HighlightOverlayProp
     <div
       className="pdfv-highlight"
       data-pdfv-highlight-page={page}
+      data-pdfv-highlight-fading={fading ? "" : undefined}
       style={{
         left: `${placement.left}px`,
         top: `${placement.top}px`,
         width: `${placement.width}px`,
         height: `${placement.height}px`,
+        opacity: fading ? 0 : 1,
+        transition: `opacity ${fadeDurationMs}ms ease-out`,
       }}
     />,
     snapshot.portalTarget,

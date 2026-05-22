@@ -13,17 +13,22 @@ import { type PdfContextValue, PdfProvider } from "./context/pdf-context";
 import { useControlledPage } from "./hooks/use-controlled-page";
 import { useMountEffect } from "./hooks/use-mount-effect";
 import { useViewerState } from "./hooks/use-viewer-state";
-import { assertBBox, bboxToPdfDestArray } from "./lib/coords";
+import { assertBBox, bboxToPdfDestArray, bboxToViewportRect } from "./lib/coords";
 import { classifyPdfError } from "./lib/errors";
 import { isDevEnv } from "./lib/is-dev-env";
 import { checkPdfjsVersion } from "./lib/version";
-import type { BBox, PdfViewerProps } from "./types";
+import type { BBox, PdfViewerProps, ScrollToRegionOptions } from "./types";
 
 const CONTAINER_BASE_CLASS = "pdfv-container";
+const DEFAULT_FADE_DURATION_MS = 1000;
 
 interface HighlightState {
   page: number;
   bbox: BBox;
+  /** Toggle that drives the overlay's `opacity` transition. */
+  fading: boolean;
+  /** Duration (ms) of the fade transition for this particular highlight. */
+  fadeDurationMs: number;
 }
 
 /**
@@ -133,6 +138,10 @@ function PdfViewerSession({
   renderAnnotationLayer = false,
   defaultPage,
   currentPage,
+  highlightAutoFadeMs,
+  highlightFadeDurationMs,
+  highlightTopOffset,
+  highlightTopOffsetRatio,
   onLoadSuccess,
   onLoadError,
   onPageChange,
@@ -157,6 +166,43 @@ function PdfViewerSession({
   const defaultPlusCurrentWarnedRef = useRef(false);
   const mixedModeWarnedRef = useRef(false);
   warnOnDefaultPlusCurrent(defaultPage, currentPage, defaultPlusCurrentWarnedRef);
+
+  // Highlight default refs. Reading via ref at call-time keeps the imperative
+  // handle stable across prop changes — the alternative (adding props to the
+  // handle's deps array) would re-create the handle on every render and
+  // defeat the point of useImperativeHandle.
+  const highlightAutoFadeMsRef = useRef(highlightAutoFadeMs);
+  highlightAutoFadeMsRef.current = highlightAutoFadeMs;
+  const highlightFadeDurationMsRef = useRef(highlightFadeDurationMs);
+  highlightFadeDurationMsRef.current = highlightFadeDurationMs;
+  const highlightTopOffsetRef = useRef(highlightTopOffset);
+  highlightTopOffsetRef.current = highlightTopOffset;
+  const highlightTopOffsetRatioRef = useRef(highlightTopOffsetRatio);
+  highlightTopOffsetRatioRef.current = highlightTopOffsetRatio;
+
+  // Two-stage fade timers: `fadeStart` flips `fading: true` to drive the
+  // opacity transition; `fadeEnd` unmounts the overlay once the transition
+  // has had time to play. Both are cleared on every new `scrollToRegion`
+  // call, on `clearHighlight`, and on unmount.
+  //
+  // `clearFadeTimers` is wrapped in a ref so the imperative handle's deps
+  // array stays narrow — the function reads only ref-stored timer handles,
+  // so there is no stale-closure risk, and adding it to the handle's deps
+  // would rebuild the handle on every render for no semantic gain.
+  const fadeStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fadeEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearFadeTimersRef = useRef<() => void>(() => {});
+  clearFadeTimersRef.current = () => {
+    if (fadeStartTimerRef.current !== null) {
+      clearTimeout(fadeStartTimerRef.current);
+      fadeStartTimerRef.current = null;
+    }
+    if (fadeEndTimerRef.current !== null) {
+      clearTimeout(fadeEndTimerRef.current);
+      fadeEndTimerRef.current = null;
+    }
+  };
+  useMountEffect(() => () => clearFadeTimersRef.current());
 
   useMountEffect(() => {
     // One-shot version sanity check. Internally guarded so a remount storm
@@ -224,7 +270,7 @@ function PdfViewerSession({
       },
       getCurrentPage: () => controller.getCurrentPage(),
       getTotalPages: () => controller.getTotalPages(),
-      scrollToRegion: (page: number, bbox: BBox) => {
+      scrollToRegion: (page: number, bbox: BBox, options?: ScrollToRegionOptions) => {
         // assertBBox throws synchronously in dev for malformed input; we let
         // the throw propagate so the caller sees a precise error in their
         // own try/catch context instead of a delayed warning. In production
@@ -239,9 +285,34 @@ function PdfViewerSession({
           // so we cannot validate `page` against bounds yet.
           return;
         }
-        scrollToRegionImpl(viewer, page, bbox, setHighlight);
+        // Any previously-armed fade is now stale — the new highlight starts
+        // its own fade lifecycle (or stays put if neither prop nor call
+        // requests one).
+        clearFadeTimersRef.current();
+        const fadeAfterMs = options?.autoFadeAfterMs ?? highlightAutoFadeMsRef.current;
+        const fadeDurationMs =
+          options?.fadeDurationMs ?? highlightFadeDurationMsRef.current ?? DEFAULT_FADE_DURATION_MS;
+        const topOffset = resolveTopOffset(
+          viewer,
+          options?.topOffset ?? highlightTopOffsetRef.current,
+          options?.topOffsetRatio ?? highlightTopOffsetRatioRef.current,
+        );
+
+        scrollToRegionImpl(viewer, page, bbox, topOffset, fadeDurationMs, setHighlight);
+
+        if (typeof fadeAfterMs === "number" && fadeAfterMs > 0) {
+          fadeStartTimerRef.current = setTimeout(() => {
+            fadeStartTimerRef.current = null;
+            setHighlight((prev) => (prev ? { ...prev, fading: true } : null));
+            fadeEndTimerRef.current = setTimeout(() => {
+              fadeEndTimerRef.current = null;
+              setHighlight(null);
+            }, fadeDurationMs);
+          }, fadeAfterMs);
+        }
       },
       clearHighlight: () => {
+        clearFadeTimersRef.current();
         setHighlight(null);
       },
       setRotation: (rotation) => {
@@ -334,7 +405,13 @@ function PdfViewerSession({
         onScroll={onScroll}
       />
       {highlight ? (
-        <HighlightOverlay pdfViewer={pdfViewer} page={highlight.page} bbox={highlight.bbox} />
+        <HighlightOverlay
+          pdfViewer={pdfViewer}
+          page={highlight.page}
+          bbox={highlight.bbox}
+          fading={highlight.fading}
+          fadeDurationMs={highlight.fadeDurationMs}
+        />
       ) : null}
       {children}
     </PdfProvider>
@@ -410,6 +487,8 @@ function scrollToRegionImpl(
   viewer: PDFViewer,
   page: number,
   bbox: BBox,
+  topOffset: number,
+  fadeDurationMs: number,
   setHighlight: (h: HighlightState | null) => void,
 ): void {
   const pdfDoc = viewer.pdfDocument;
@@ -418,17 +497,29 @@ function scrollToRegionImpl(
   }
   pdfDoc.getPage(page).then(
     (pdfPage) => {
-      const destArray = bboxToPdfDestArray(pdfPage, bbox);
-      viewer.scrollPageIntoView({
-        pageNumber: page,
-        destArray,
-        allowNegativeOffset: false,
-      });
+      // Precise path: compute scrollTop from the live page DOM so the bbox top
+      // lands exactly `topOffset` px below the viewport. We CANNOT layer this
+      // on top of `scrollPageIntoView` — that anchors at the bbox midpoint
+      // (intentional overshoot to avoid clipping when no offset is requested),
+      // which leaves the bbox top inside the viewport's overscroll region and
+      // a follow-up `scrollTop -= topOffset` lands ~halfway off.
+      //
+      // Falls back to pdf.js's own scroll path when the page view isn't
+      // ready yet (rare — pdf.js creates placeholder divs at `setDocument`).
+      const scrolled = scrollBboxToOffset(viewer, page, bbox, topOffset);
+      if (!scrolled) {
+        const destArray = bboxToPdfDestArray(pdfPage, bbox);
+        viewer.scrollPageIntoView({
+          pageNumber: page,
+          destArray,
+          allowNegativeOffset: false,
+        });
+      }
       // Set the overlay AFTER kicking off the scroll. The overlay subscribes
       // to `pagerendered` and will lay itself out on the next event tick —
       // setting state before the scroll would be racy because pdf.js might
       // tear down the previous page's `.div` before we commit.
-      setHighlight({ page, bbox });
+      setHighlight({ page, bbox, fading: false, fadeDurationMs });
     },
     (error: unknown) => {
       if (isDevEnv()) {
@@ -439,6 +530,73 @@ function scrollToRegionImpl(
       }
     },
   );
+}
+
+/**
+ * Direct-scroll path for `scrollToRegion`: positions the bbox top at exactly
+ * `topOffset` CSS pixels below the viewer's viewport, by writing `scrollTop`
+ * once based on live DOM geometry.
+ *
+ * Returns `true` when the scroll was issued; `false` when the page view's
+ * DOM isn't usable yet, signalling the caller to fall back to pdf.js's
+ * own `scrollPageIntoView`. In practice this fallback is hit only during
+ * very early loads — pdf.js creates placeholder divs for every page in
+ * `setDocument`, so they're available on the next microtask.
+ */
+function scrollBboxToOffset(
+  viewer: PDFViewer,
+  page: number,
+  bbox: BBox,
+  topOffset: number,
+): boolean {
+  // pdf.js indexes `_pages` 0-based.
+  const pageView = viewer.getPageView(page - 1) as
+    | { div?: HTMLElement; viewport?: import("pdfjs-dist").PageViewport }
+    | undefined;
+  const pageDiv = pageView?.div;
+  const pageViewport = pageView?.viewport;
+  const container = viewer.container;
+  if (!pageDiv || !pageViewport || !container) {
+    return false;
+  }
+  // bbox top in CSS pixels relative to the page div's top-left corner.
+  const bboxRect = bboxToViewportRect(pageViewport, bbox);
+  // Where the page div sits in the container's content stream. Using
+  // getBoundingClientRect handles any CSS transform pdf.js applies during
+  // a zoom transition transparently.
+  const containerRect = container.getBoundingClientRect();
+  const pageRect = pageDiv.getBoundingClientRect();
+  const pageContentTop = container.scrollTop + (pageRect.top - containerRect.top);
+  const target = Math.max(0, pageContentTop + bboxRect.top - topOffset);
+  container.scrollTop = target;
+  return true;
+}
+
+/**
+ * Resolve the effective top-offset (CSS pixels) for a `scrollToRegion` call.
+ *
+ * Precedence: explicit `topOffsetPx` (most specific) → `topOffsetRatio` ×
+ * viewer height (responsive) → 0 (no offset). The ratio is read at call time
+ * against the live `viewer.container.clientHeight` so a resized container
+ * always gets a fresh measurement; this is why a pixel value cannot be
+ * pre-computed on the React side.
+ *
+ * Negative results are clamped to 0 — pushing past the document start would
+ * land on whitespace and confuse the user.
+ */
+function resolveTopOffset(
+  viewer: PDFViewer,
+  topOffsetPx: number | undefined,
+  topOffsetRatio: number | undefined,
+): number {
+  if (typeof topOffsetPx === "number") {
+    return Math.max(0, topOffsetPx);
+  }
+  if (typeof topOffsetRatio === "number" && topOffsetRatio > 0) {
+    const height = viewer.container.clientHeight;
+    return Math.max(0, Math.round(height * topOffsetRatio));
+  }
+  return 0;
 }
 
 // Guarded per-instance warn for the `defaultPage` + `currentPage` clash. We

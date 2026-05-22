@@ -92,6 +92,25 @@ export function PdfCanvasHost({
     });
     linkService.setViewer(pdfViewer);
 
+    // Default to "auto" so pages reflow against the container width. pdf.js
+    // accepts a numeric `currentScale` later (set via `setZoom`); when a
+    // consumer pins the zoom we leave it alone on resize — see the
+    // ResizeObserver below.
+    //
+    // The setter is a no-op until `_pages` has been populated, which
+    // happens during `setDocument` and is announced by `pagesinit`. We hook
+    // it once there so the initial scale is always a keyword (which makes
+    // the ResizeObserver below actually reflow).
+    eventBus.on(
+      "pagesinit",
+      () => {
+        if (pdfViewer.currentScaleValue === undefined || pdfViewer.currentScaleValue === null) {
+          pdfViewer.currentScaleValue = "auto";
+        }
+      },
+      { once: true },
+    );
+
     // Parent guarantees `pdfDocument` is ready at mount time — no nullish
     // branch here.
     pdfViewer.setDocument(pdfDocument);
@@ -104,7 +123,40 @@ export function PdfCanvasHost({
     };
     container.addEventListener("scroll", handleScroll, { passive: true });
 
+    // Reflow pages when the container resizes. pdf.js does not subscribe to
+    // its container's size on its own (it only listens for window `resize`
+    // events, which don't fire when a parent flex/grid cell or a resizable
+    // splitter shrinks). We re-apply the current scale value so the viewer
+    // recomputes page widths against the new container size.
+    //
+    // Behaviour rules:
+    //  - String values that aren't pure numbers (`"auto"`, `"page-width"`,
+    //    `"page-fit"`, …) are re-applied so pdf.js recomputes the scale.
+    //  - Numeric values (set via `setZoom(1.5)`) are LEFT ALONE — a consumer
+    //    pinning zoom expects the page size to stay fixed even when the
+    //    container resizes.
+    //  - First callback fires synchronously on `observe()`; we guard against
+    //    that to avoid a redundant relayout before the doc is rendered.
+    let observerArmed = false;
+    const resizeObserver = new ResizeObserver(() => {
+      if (!observerArmed) {
+        observerArmed = true;
+        return;
+      }
+      const value = pdfViewer.currentScaleValue;
+      if (typeof value !== "string" || value === "") {
+        return;
+      }
+      // Pure numeric strings (e.g. "1.5") indicate a pinned scale.
+      if (!Number.isNaN(Number(value))) {
+        return;
+      }
+      pdfViewer.currentScaleValue = value;
+    });
+    resizeObserver.observe(container);
+
     return () => {
+      resizeObserver.disconnect();
       container.removeEventListener("scroll", handleScroll);
       pdfViewer.cleanup();
     };

@@ -119,6 +119,38 @@ export interface PdfViewerProps {
   ref?: Ref<PdfViewerHandle>;
 
   /**
+   * Default for {@link ScrollToRegionOptions.autoFadeAfterMs}. Set to a
+   * positive number to make every `scrollToRegion` highlight auto-fade after
+   * that many milliseconds. `undefined` (default) keeps the highlight
+   * visible until the next `scrollToRegion` or `clearHighlight()`.
+   */
+  highlightAutoFadeMs?: number;
+
+  /**
+   * Default for {@link ScrollToRegionOptions.fadeDurationMs}. CSS transition
+   * length used during the fade-out. Default: `1000` ms.
+   */
+  highlightFadeDurationMs?: number;
+
+  /**
+   * Default for {@link ScrollToRegionOptions.topOffset}. Extra CSS pixels of
+   * space reserved between the viewport's top edge and the highlight, so a
+   * sticky toolbar or header doesn't occlude the landing position.
+   * Default: `0`. When both this and `highlightTopOffsetRatio` are set,
+   * `highlightTopOffset` wins (px is more explicit than ratio).
+   */
+  highlightTopOffset?: number;
+
+  /**
+   * Default for {@link ScrollToRegionOptions.topOffsetRatio}. Fraction of the
+   * viewer container's client height to reserve above the highlight — useful
+   * when the container is resizable and a fixed pixel offset would land the
+   * highlight too high (or too low) at extreme sizes. E.g. `1 / 3` keeps the
+   * highlight ~1/3 of the viewport down from the top. Default: `undefined`.
+   */
+  highlightTopOffsetRatio?: number;
+
+  /**
    * Slot for static subcomponents (`PdfViewer.Toolbar`, …) and for custom
    * loading UI.
    *
@@ -162,12 +194,16 @@ export interface PdfViewerHandle {
    * replaces any previously-active highlight; the viewer holds at most one
    * highlight at a time.
    *
+   * `options` (per-call) overrides any matching `<PdfViewer highlight…>`
+   * default; unspecified fields fall back to the prop and finally the
+   * built-in default.
+   *
    * @remarks
    * Vertical anchor is the bbox's vertical midpoint so the highlight does not
    * get clipped by the viewport's top edge. A zero-area bbox is accepted —
    * see {@link clearHighlight} for the inverse operation.
    */
-  scrollToRegion: (page: number, bbox: BBox) => void;
+  scrollToRegion: (page: number, bbox: BBox, options?: ScrollToRegionOptions) => void;
 
   /**
    * Remove the active highlight, if any. The viewer's scroll position is
@@ -198,4 +234,43 @@ export interface PdfViewerHandle {
    * roughly stable, matching pdf.js's default behavior.
    */
   setZoom: (scale: number) => void;
+}
+
+/**
+ * Per-call overrides for {@link PdfViewerHandle.scrollToRegion}. Each field
+ * defers to the matching `<PdfViewer highlight…>` prop when omitted, and
+ * finally to the built-in default.
+ */
+export interface ScrollToRegionOptions {
+  /**
+   * Auto-fade the highlight after this many milliseconds. `undefined`
+   * (default) keeps the highlight visible until the next `scrollToRegion`
+   * call or an explicit `clearHighlight()`.
+   *
+   * Setting this to `0` is treated as "no auto-fade" — pass a positive
+   * integer to opt in.
+   */
+  autoFadeAfterMs?: number;
+
+  /**
+   * CSS transition length (ms) used during the fade-out. Has no effect when
+   * {@link autoFadeAfterMs} is not set. Default: `1000` ms.
+   */
+  fadeDurationMs?: number;
+
+  /**
+   * Extra CSS pixels of space reserved between the viewport's top edge and
+   * the highlight after scrolling. Useful when a sticky toolbar or header
+   * would otherwise occlude the landing position. Default: `0`.
+   *
+   * Wins over {@link topOffsetRatio} when both are set.
+   */
+  topOffset?: number;
+
+  /**
+   * Fraction of the viewer container's client height to reserve above the
+   * highlight. Computed at call time, so it adapts to resized viewports.
+   * Ignored when {@link topOffset} is also set. Default: `undefined`.
+   */
+  topOffsetRatio?: number;
 }
