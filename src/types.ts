@@ -20,12 +20,10 @@ export interface PdfTextBlock {
   text?: string;
 }
 
-/** Public props for `<PdfViewer />`. */
 export interface PdfViewerProps {
   /** PDF source URL. When `undefined` the viewer renders an empty container. */
   url: string | undefined;
 
-  /** Extra class on the outermost container element. */
   className?: string;
 
   /** Render the selectable text layer above each page. Default `true`. */
@@ -156,7 +154,6 @@ export interface PdfViewerHandle {
   setZoom: (scale: number) => void;
 }
 
-/** Per-call overrides for {@link PdfViewerHandle.scrollToRegion}. */
 export interface ScrollToRegionOptions {
   /**
    * Fade after N ms. `undefined` (default) or `0` disables auto-fade —

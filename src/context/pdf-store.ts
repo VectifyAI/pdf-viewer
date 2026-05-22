@@ -29,7 +29,6 @@ export interface PdfStore {
   setRotation: (rotation: 0 | 90 | 180 | 270) => void;
 }
 
-/** Internal hooks used by `<PdfViewerSession />`. Not exposed publicly. */
 export interface InternalPdfStoreApi {
   attachViewer: (viewer: PDFViewer) => void;
   detachViewer: () => void;

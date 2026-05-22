@@ -51,12 +51,12 @@ export function checkPdfjsVersion(injectedVersion?: string): void {
   );
 }
 
-/** @internal Reset the one-shot guard for tests. */
+/** @internal */
 export function _resetPdfjsVersionCheckForTests(): void {
   alreadyChecked = false;
 }
 
-/** @internal Pure helper extracted for testability. */
+/** @internal */
 export function isVersionSatisfied(major: number, minor: number): boolean {
   if (major > EXPECTED_PDFJS_VERSION_MAJOR) {
     return true;

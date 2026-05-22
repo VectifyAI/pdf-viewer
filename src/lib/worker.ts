@@ -20,7 +20,7 @@ export function configurePdfWorker(src: string): void {
   configuredSrc = src;
 }
 
-/** @internal Reset the cached src for tests. */
+/** @internal */
 export function _resetPdfWorkerForTests(): void {
   configuredSrc = undefined;
 }
