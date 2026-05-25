@@ -135,8 +135,9 @@ before a maintainer reviews.
 
 ## Release process
 
-Distribution is via **git tags**, not an npm registry. Maintainers do not
-run `pnpm publish` — the release is the tag itself.
+The source repository is private; the published package is public on
+npmjs.com. Maintainers do not run `pnpm publish` manually after the
+initial seed — releases are PR-driven.
 
 1. Conventional Commits merged to `main` accumulate.
 2. The `release-please` GitHub Action opens (and keeps updating) a
@@ -145,12 +146,12 @@ run `pnpm publish` — the release is the tag itself.
    update.
 3. A maintainer reviews the PR — particularly the version number and
    CHANGELOG copy — and merges it.
-4. On merge, release-please tags `vX.Y.Z` and creates a GitHub Release.
-   That's the release — consumers pick it up with
-   `pnpm update @pageindex/pdf-viewer` (resolves the latest matching
-   semver tag) or by pinning `github:VectifyAI/pdf-viewer#vX.Y.Z`.
-5. Consumer-side `dist/` is built on install via the package's `prepare`
-   script; `dist/` is intentionally not committed to the repo.
+4. On merge, release-please tags `vX.Y.Z`, creates a GitHub Release, and
+   the `publish` job in the same workflow runs lint/typecheck/test then
+   `pnpm publish --provenance --no-git-checks --access public`.
+5. Authentication uses npm **Trusted Publisher** (OIDC) configured at
+   `https://www.npmjs.com/package/@pageindex/pdf-viewer/access` — no
+   `NPM_TOKEN` secret is involved.
 
 To force a specific version (e.g. graduating to `1.0.0`), add
 `Release-As: 1.0.0` to the body of any merged commit; release-please will
@@ -158,21 +159,6 @@ honor it on its next run.
 
 To skip a specific commit from the changelog, use type `chore:` or `docs:`,
 or add `[skip ci]` to the message.
-
-### Switching to an npm registry later
-
-Going public on npmjs.com is a small change when the time comes:
-
-1. Add a `publish` job to `.github/workflows/release.yml` that runs
-   `pnpm publish --provenance --no-git-checks --access public` gated on
-   `release_created`.
-2. Configure an npm Trusted Publisher at
-   `https://www.npmjs.com/package/@pageindex/pdf-viewer/access` (or set
-   `NPM_TOKEN` as a repository secret).
-3. Update the README Installation section to use `pnpm add @pageindex/pdf-viewer`.
-
-No package name change is required because the package name is registry-
-independent.
 
 ## License
 
