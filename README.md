@@ -5,11 +5,6 @@
 
 Headless React PDF viewer built on pdf.js 5.x with block-level highlighting and virtualized rendering.
 
-> **Status: pre-1.0.** The package is published to the public npm registry;
-> the source repository is private during incubation. Minor versions may
-> introduce breaking changes until `1.0.0`. Release notes are auto-generated
-> in the published `CHANGELOG.md`.
-
 - Three-mode page control: uncontrolled, controlled, or imperative
 - Block-level `BBox` highlights with rotation- and zoom-stable overlays
 - **Headless** — no built-in chrome; compose your own toolbar/sidebar/skeleton via granular hooks (`usePdfPage`, `usePdfZoom`, `usePdfRotation`, `usePdfDocument`) or the aggregate `usePdfContext`
