@@ -52,6 +52,7 @@
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit",
     "e2e": "playwright test",
+    "prepare": "tsdown",
     "prepublishOnly": "pnpm run build",
     "gen:sample-pdf": "node scripts/generate-sample-pdf.mjs",
     "gen:large-pdf": "node scripts/generate-large-pdf.mjs"
