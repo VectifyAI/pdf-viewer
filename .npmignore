@@ -6,7 +6,8 @@ storybook-static/
 scripts/
 docs/
 .github/
-.changeset/
+release-please-config.json
+.release-please-manifest.json
 node_modules/
 *.config.ts
 *.config.mjs
