@@ -132,6 +132,7 @@ function PdfViewerSession({
   highlightTopOffsetRatio,
   highlightResetZoom,
   enablePinchZoom,
+  enableMousePan,
   renderHighlight,
   onLoadSuccess,
   onLoadError,
@@ -330,6 +331,7 @@ function PdfViewerSession({
             onViewerReady={handleViewerReady}
             onScroll={onScroll}
             enablePinchZoom={enablePinchZoom}
+            enableMousePan={enableMousePan}
           />
           {highlight ? (
             <HighlightOverlay

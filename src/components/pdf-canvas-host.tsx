@@ -44,6 +44,11 @@ interface PdfCanvasHostProps {
    * pinch (desktop) to `pdfViewer.updateScale`. Default `true`.
    */
   enablePinchZoom?: boolean;
+  /**
+   * Click-and-drag panning when `scale > 1`. Inert at `scale <= 1` so text
+   * selection and the default cursor are preserved. Default `true`.
+   */
+  enableMousePan?: boolean;
 }
 
 /**
@@ -59,9 +64,12 @@ export function PdfCanvasHost({
   onViewerReady,
   onScroll,
   enablePinchZoom = true,
+  enableMousePan = true,
 }: PdfCanvasHostProps) {
   const enablePinchZoomRef = useRef(enablePinchZoom);
   enablePinchZoomRef.current = enablePinchZoom;
+  const enableMousePanRef = useRef(enableMousePan);
+  enableMousePanRef.current = enableMousePan;
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
   // Latest-callback refs let listeners stay subscribed (StrictMode-safe).
@@ -167,10 +175,75 @@ export function PdfCanvasHost({
     // browser's default Ctrl+wheel page zoom.
     container.addEventListener("wheel", handleWheel, { passive: false });
 
+    // Click-and-drag panning while zoomed past 100%. At scale <= 1 the
+    // listener short-circuits before doing anything observable, so text
+    // selection, link clicks, and the native cursor are untouched. The
+    // cursor itself is reflected by `scalechanging` so it stays in sync
+    // with pinch/wheel zoom too — not just toolbar +/- clicks.
+    let activePan: { pointerId: number; cleanup: () => void } | null = null;
+
+    const updatePanCursor = () => {
+      if (activePan !== null) return;
+      const enabled = enableMousePanRef.current && pdfViewer.currentScale > 1;
+      container.style.cursor = enabled ? "grab" : "";
+    };
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!enableMousePanRef.current) return;
+      if (event.button !== 0) return;
+      if (pdfViewer.currentScale <= 1) return;
+      if (activePan !== null) return;
+
+      // preventDefault stops the browser from starting a text-selection
+      // gesture; setPointerCapture routes subsequent moves to us even if
+      // the cursor leaves the container.
+      event.preventDefault();
+      try {
+        container.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture is best-effort — some synthetic events refuse.
+      }
+
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const startLeft = container.scrollLeft;
+      const startTop = container.scrollTop;
+      container.style.cursor = "grabbing";
+
+      const handleMove = (moveEvent: PointerEvent) => {
+        container.scrollLeft = startLeft - (moveEvent.clientX - startX);
+        container.scrollTop = startTop - (moveEvent.clientY - startY);
+      };
+
+      const cleanup = () => {
+        container.removeEventListener("pointermove", handleMove);
+        container.removeEventListener("pointerup", cleanup);
+        container.removeEventListener("pointercancel", cleanup);
+        try {
+          container.releasePointerCapture(event.pointerId);
+        } catch {
+          // Already released by the browser.
+        }
+        activePan = null;
+        updatePanCursor();
+      };
+
+      container.addEventListener("pointermove", handleMove);
+      container.addEventListener("pointerup", cleanup);
+      container.addEventListener("pointercancel", cleanup);
+      activePan = { pointerId: event.pointerId, cleanup };
+    };
+
+    container.addEventListener("pointerdown", handlePointerDown);
+    eventBus.on("scalechanging", updatePanCursor);
+
     return () => {
       resizeObserver.disconnect();
       container.removeEventListener("scroll", handleScroll);
       container.removeEventListener("wheel", handleWheel);
+      container.removeEventListener("pointerdown", handlePointerDown);
+      eventBus.off("scalechanging", updatePanCursor);
+      activePan?.cleanup();
       pinchAbortController.abort();
       touchManager?.destroy();
       pdfViewer.cleanup();

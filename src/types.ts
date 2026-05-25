@@ -104,6 +104,15 @@ export interface PdfViewerProps {
   enablePinchZoom?: boolean;
 
   /**
+   * Enable click-and-drag panning when zoomed beyond 100%. While `scale > 1`,
+   * the cursor becomes `grab`; left-button drag scrolls the container via
+   * `scrollBy()`. At `scale <= 1` the listener is inert so text selection,
+   * annotation interactions, and the default cursor are preserved.
+   * Default `true`.
+   */
+  enableMousePan?: boolean;
+
+  /**
    * Replace the default `.pdfv-highlight` div. The returned node is portalled
    * into the same target with the same positioning. Return `null` to suppress
    * the visual entirely.
