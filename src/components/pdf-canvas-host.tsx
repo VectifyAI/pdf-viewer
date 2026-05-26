@@ -122,24 +122,46 @@ export function PdfCanvasHost({
     container.addEventListener("scroll", handleScroll, { passive: true });
 
     // pdf.js only watches window `resize`, not its container's size — so a
-    // flex/grid/splitter shrink leaves pages mis-sized. Re-applying keyword
-    // scale (`"auto"`, `"page-width"`, …) forces a reflow; numeric scales
-    // (set via `setZoom`) are left alone so pinned zoom survives a resize.
+    // flex/grid/splitter shrink leaves pages mis-sized. We compensate two
+    // different ways depending on how the current scale was set:
+    //   - Named keyword (`"auto"`, `"page-width"`, …): re-apply the keyword
+    //     so pdf.js recomputes scale against the new container size.
+    //   - Numeric (set via `setZoom`): scale `currentScale` proportionally
+    //     to the new container width. This preserves the user's intent
+    //     ("I want it this big *relative to* the container") while avoiding
+    //     horizontal overflow when the viewer shrinks. pdf.js clamps the
+    //     resulting value to `[MIN_SCALE, MAX_SCALE]` internally.
     let observerArmed = false;
+    let previousWidth = 0;
     const resizeObserver = new ResizeObserver(() => {
+      const newWidth = container.clientWidth;
       if (!observerArmed) {
-        // First callback fires synchronously on `observe()`; skip it.
+        // First callback fires synchronously on `observe()`; capture the
+        // baseline width without acting on it. Subsequent callbacks compare
+        // against this baseline to derive a proportional scale delta.
         observerArmed = true;
+        previousWidth = newWidth;
+        return;
+      }
+      if (newWidth === 0 || previousWidth === 0) {
+        // Layout not settled (e.g. `display: none` ancestor). Skip rather
+        // than divide by zero; pick up the real width on the next entry.
+        previousWidth = newWidth;
         return;
       }
       const value = pdfViewer.currentScaleValue;
       if (typeof value !== "string" || value === "") {
+        previousWidth = newWidth;
         return;
       }
-      if (!Number.isNaN(Number(value))) {
-        return;
+      if (Number.isNaN(Number(value))) {
+        // Named mode — re-apply the keyword to recompute against new size.
+        pdfViewer.currentScaleValue = value;
+      } else if (newWidth !== previousWidth) {
+        // Numeric mode — scale proportionally to the width delta.
+        pdfViewer.currentScale = pdfViewer.currentScale * (newWidth / previousWidth);
       }
-      pdfViewer.currentScaleValue = value;
+      previousWidth = newWidth;
     });
     resizeObserver.observe(container);
 

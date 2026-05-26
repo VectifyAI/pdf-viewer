@@ -14,6 +14,7 @@ interface FakeViewer {
   pagesCount: number;
   currentPageNumber: number;
   currentScale: number;
+  currentScaleValue: string;
   pagesRotation: number;
 }
 
@@ -63,6 +64,7 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
     cleanup = vi.fn();
     private _page = 1;
     private _scale = 1;
+    private _scaleValue: string = "auto";
     private _rotation = 0;
 
     constructor(opts: {
@@ -89,7 +91,21 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
     }
     set currentScale(value: number) {
       this._scale = value;
+      // Numeric assignment — pdf.js also writes the numeric value back to
+      // `_currentScaleValue` and dispatches without `presetValue`.
+      this._scaleValue = String(value);
       this.eventBus.dispatch("scalechanging", { scale: value });
+    }
+
+    get currentScaleValue(): string {
+      return this._scaleValue;
+    }
+    set currentScaleValue(value: string) {
+      // Mirror pdf.js: a keyword updates the scale value, recomputes a
+      // numeric scale (we just keep the prior numeric value for the stub),
+      // and dispatches `scalechanging` with `presetValue` set.
+      this._scaleValue = value;
+      this.eventBus.dispatch("scalechanging", { scale: this._scale, presetValue: value });
     }
 
     get pagesRotation(): number {
@@ -250,6 +266,9 @@ describe("usePdfContext", () => {
 
     act(() => value.setZoom(2));
     expect(v.currentScale).toBe(2);
+
+    act(() => value.setZoomMode("page-width"));
+    expect(v.currentScaleValue).toBe("page-width");
 
     act(() => value.setRotation(180));
     expect(v.pagesRotation).toBe(180);

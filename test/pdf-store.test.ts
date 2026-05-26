@@ -11,6 +11,7 @@ function makeViewerStub(initial: {
   currentPageNumber?: number;
   pagesCount?: number;
   currentScale?: number;
+  currentScaleValue?: string;
   pagesRotation?: number;
 }) {
   const listeners: Record<string, Array<(evt: unknown) => void>> = {};
@@ -18,6 +19,7 @@ function makeViewerStub(initial: {
     currentPageNumber: initial.currentPageNumber ?? 0,
     pagesCount: initial.pagesCount ?? 0,
     currentScale: initial.currentScale ?? 1,
+    currentScaleValue: initial.currentScaleValue ?? "auto",
     pagesRotation: initial.pagesRotation ?? 0,
     eventBus: {
       on(name: string, fn: (evt: unknown) => void) {
@@ -55,6 +57,7 @@ describe("createPdfStore", () => {
     const store = createPdfStore();
     store.setPage(5);
     store.setZoom(2);
+    store.setZoomMode("page-width");
     store.setRotation(90);
     expect(store.getState()).toEqual(INITIAL_STATE);
   });
@@ -65,6 +68,7 @@ describe("createPdfStore", () => {
       currentPageNumber: 3,
       pagesCount: 12,
       currentScale: 1.25,
+      currentScaleValue: "auto",
       pagesRotation: 90,
     });
     store.attachViewer(viewer);
@@ -72,6 +76,7 @@ describe("createPdfStore", () => {
       currentPage: 3,
       totalPages: 12,
       zoom: 1.25,
+      zoomMode: "auto",
       rotation: 90,
     });
 
@@ -97,11 +102,13 @@ describe("createPdfStore", () => {
     expect(viewer.currentPageNumber).toBe(4);
     store.setZoom(1.5);
     expect(viewer.currentScale).toBe(1.5);
+    store.setZoomMode("page-width");
+    expect(viewer.currentScaleValue).toBe("page-width");
     store.setRotation(270);
     expect(viewer.pagesRotation).toBe(270);
   });
 
-  it("ignores out-of-range pages and invalid zoom/rotation", () => {
+  it("ignores out-of-range pages and invalid zoom/rotation/mode", () => {
     const store = createPdfStore();
     const { viewer } = makeViewerStub({ pagesCount: 5 });
     store.attachViewer(viewer);
@@ -112,9 +119,60 @@ describe("createPdfStore", () => {
     store.setZoom(Number.NaN);
     // 45 is not in {0,90,180,270}
     store.setRotation(45 as 0);
+    // "custom" is not assignable to setZoomMode (compile-time enforced),
+    // and runtime guard rejects junk keywords too.
+    store.setZoomMode("custom" as unknown as "auto");
+    store.setZoomMode("bogus" as unknown as "auto");
     expect(viewer.currentPageNumber).toBe(before.currentPageNumber);
     expect(viewer.currentScale).toBe(before.currentScale);
+    expect(viewer.currentScaleValue).toBe(before.currentScaleValue);
     expect(viewer.pagesRotation).toBe(before.pagesRotation);
+  });
+
+  it("derives zoomMode from scalechanging.presetValue", () => {
+    const store = createPdfStore();
+    const { viewer, emit } = makeViewerStub({
+      currentScale: 1,
+      currentScaleValue: "auto",
+    });
+    store.attachViewer(viewer);
+    expect(store.getState().zoomMode).toBe("auto");
+
+    // Numeric scale → presetValue undefined → "custom".
+    emit("scalechanging", { scale: 1.5 });
+    expect(store.getState()).toMatchObject({ zoom: 1.5, zoomMode: "custom" });
+
+    // Named keyword in presetValue → mirror it.
+    emit("scalechanging", { scale: 0.95, presetValue: "page-width" });
+    expect(store.getState()).toMatchObject({ zoom: 0.95, zoomMode: "page-width" });
+
+    emit("scalechanging", { scale: 0.85, presetValue: "page-fit" });
+    expect(store.getState().zoomMode).toBe("page-fit");
+
+    emit("scalechanging", { scale: 1, presetValue: "page-actual" });
+    expect(store.getState().zoomMode).toBe("page-actual");
+
+    // Unknown presetValue is treated as "custom" — fail-safe.
+    emit("scalechanging", { scale: 2, presetValue: "garbage" });
+    expect(store.getState().zoomMode).toBe("custom");
+  });
+
+  it("attachViewer infers zoomMode from currentScaleValue at attach time", () => {
+    const store = createPdfStore();
+    const { viewer } = makeViewerStub({
+      currentScale: 1.5,
+      currentScaleValue: "1.5", // numeric string — what pdf.js writes for `currentScale = 1.5`
+    });
+    store.attachViewer(viewer);
+    expect(store.getState().zoomMode).toBe("custom");
+
+    store.detachViewer();
+    const second = makeViewerStub({
+      currentScale: 0.95,
+      currentScaleValue: "page-width",
+    });
+    store.attachViewer(second.viewer);
+    expect(store.getState().zoomMode).toBe("page-width");
   });
 
   it("notifies subscribers only when a field actually changed", () => {
@@ -150,6 +208,7 @@ describe("createPdfStore", () => {
       currentPageNumber: 2,
       pagesCount: 5,
       currentScale: 1.5,
+      currentScaleValue: "1.5",
       pagesRotation: 90,
     });
     store.attachViewer(viewer);
@@ -158,6 +217,7 @@ describe("createPdfStore", () => {
       currentPage: 0,
       totalPages: 0,
       zoom: 1,
+      zoomMode: "auto",
       rotation: 0,
     });
     // Post-detach events are no longer routed.
