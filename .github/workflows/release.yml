@@ -3,11 +3,13 @@ name: Release
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
   release-please:
+    if: ${{ github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -25,37 +27,33 @@ jobs:
 
   publish:
     needs: release-please
-    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    if: |
+      always() &&
+      (
+        needs.release-please.outputs.release_created == 'true' ||
+        github.event_name == 'workflow_dispatch'
+      )
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@v4
-
       - uses: pnpm/action-setup@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
           registry-url: 'https://registry.npmjs.org'
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      # Node 22 ships npm 10.x; Trusted Publisher OIDC requires npm >= 11.5.1.
+      - run: npm install -g npm@latest
 
-      - name: Lint
-        run: pnpm lint
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
 
-      - name: Typecheck
-        run: pnpm typecheck
-
-      - name: Test
-        run: pnpm test
-
-      - name: Publish to npm
-        # Authenticates via npm Trusted Publisher (OIDC) using the id-token
-        # granted to this job. No NPM_TOKEN secret required — configure the
-        # trust relationship at
-        # https://www.npmjs.com/package/@pageindex/pdf-viewer/access.
-        run: pnpm publish --provenance --no-git-checks --access public
+      # No --provenance: this repository is private and npm rejects
+      # provenance publishing from private source repositories.
+      - run: npm publish --access public
