@@ -1,4 +1,5 @@
 import { render, waitFor } from "@testing-library/react";
+import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -161,20 +162,33 @@ describe("<PdfViewer /> mounts the version check", () => {
     // mount-time check should be silent. We assert silence by looking
     // specifically for the version-mismatch substring; any other warns
     // (e.g. unrelated React dev warnings) are tolerated.
-    render(<PdfViewer url="/sample.pdf" />);
+    const { container, unmount } = render(<PdfViewer url="/sample.pdf" />);
 
-    // Let the load promise settle so the mount effect's body runs end-to-end.
+    // Wait for the load promise + post-load re-render to actually paint —
+    // the `.pdfViewer` subtree only mounts after `pdfDocument` resolves.
+    // Skipping this lets React 19's concurrent renderer queue a late
+    // commit *after* the test environment is torn down — which surfaces
+    // as the intermittent "ReferenceError: window is not defined" CI
+    // failure attributed to this file.
     await waitFor(() => {
-      // After mount, alreadyChecked must flip — calling again is a no-op,
-      // proving the body executed.
-      _resetPdfjsVersionCheckForTests();
-      // Re-running with a known-bad version now MUST trigger a fresh warn,
-      // confirming the guard was actually consulted on mount.
+      expect(container.querySelector(".pdfViewer")).toBeInTheDocument();
     });
+
+    // After mount, alreadyChecked must flip — calling again is a no-op,
+    // proving the body executed. Re-running with a known-bad version now
+    // MUST trigger a fresh warn, confirming the guard was actually
+    // consulted on mount.
+    _resetPdfjsVersionCheckForTests();
     checkPdfjsVersion("1.0.0");
     const offendingWarn = warnSpy.mock.calls.find((args) =>
       String(args[0] ?? "").includes("Installed pdfjs-dist version"),
     );
     expect(offendingWarn).toBeDefined();
+
+    // Unmount + flush any trailing effect so the concurrent scheduler
+    // doesn't run cleanup after jsdom has been torn down.
+    await act(async () => {
+      unmount();
+    });
   });
 });
