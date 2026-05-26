@@ -14,6 +14,8 @@ interface FakeViewer {
   };
   pagesCount: number;
   currentPageNumber: number;
+  currentScale: number;
+  currentScaleValue: string | null;
 }
 
 const { viewerInstances } = vi.hoisted(() => {
@@ -61,6 +63,8 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
     setDocument = vi.fn();
     cleanup = vi.fn();
     private _page = 1;
+    private _scale = 1;
+    private _scaleValue: string = "auto";
 
     constructor(opts: {
       container: HTMLDivElement;
@@ -79,6 +83,23 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
     set currentPageNumber(value: number) {
       this._page = value;
       this.eventBus.dispatch("pagechanging", { pageNumber: value });
+    }
+
+    get currentScale(): number {
+      return this._scale;
+    }
+    set currentScale(value: number) {
+      this._scale = value;
+      this._scaleValue = String(value);
+      this.eventBus.dispatch("scalechanging", { scale: value });
+    }
+
+    get currentScaleValue(): string {
+      return this._scaleValue;
+    }
+    set currentScaleValue(value: string) {
+      this._scaleValue = value;
+      this.eventBus.dispatch("scalechanging", { scale: this._scale, presetValue: value });
     }
   }
   return {
@@ -142,5 +163,24 @@ describe("<PdfViewer /> — imperative handle", () => {
     const v = viewerInstances[0];
     if (!v) throw new Error("expected a viewer instance");
     await waitFor(() => expect(v.currentPageNumber).toBe(15));
+  });
+
+  it("setZoom writes currentScale; setZoomMode writes currentScaleValue", async () => {
+    viewerInstances.length = 0;
+    const ref = createRef<PdfViewerHandle>();
+    render(<PdfViewer ref={ref} url="/sample.pdf" />);
+
+    await waitFor(() => expect(viewerInstances.length).toBeGreaterThan(0));
+    const v = viewerInstances[0];
+    if (!v) throw new Error("expected a viewer instance");
+
+    act(() => ref.current?.setZoom(1.5));
+    expect(v.currentScale).toBe(1.5);
+
+    act(() => ref.current?.setZoomMode("page-width"));
+    expect(v.currentScaleValue).toBe("page-width");
+
+    act(() => ref.current?.setZoomMode("page-actual"));
+    expect(v.currentScaleValue).toBe("page-actual");
   });
 });

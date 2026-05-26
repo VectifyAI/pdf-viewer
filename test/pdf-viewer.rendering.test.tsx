@@ -35,11 +35,38 @@ vi.mock("pdfjs-dist", () => ({
 // captures the module reference and reads `.setDocumentSpy` lazily).
 const setDocumentSpies: ReturnType<typeof vi.fn>[] = [];
 
+// Track the live `currentScaleValue` writes so we can assert the
+// `defaultZoomMode` prop reaches pdf.js's `pagesinit` handler.
+interface FakeViewerLike {
+  container: HTMLDivElement;
+  viewer: HTMLDivElement;
+  eventBus: {
+    on: (name: string, fn: (evt: unknown) => void) => void;
+    dispatch: (name: string, payload?: unknown) => void;
+  };
+  currentScale: number;
+  currentScaleValue: string | null;
+  setDocument: ReturnType<typeof vi.fn>;
+}
+const { viewerInstances } = vi.hoisted(() => ({
+  viewerInstances: [] as FakeViewerLike[],
+}));
+
 vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
   class FakeEventBus {
-    dispatch = vi.fn();
-    on = vi.fn();
-    off = vi.fn();
+    private map = new Map<string, Set<(evt: unknown) => void>>();
+    on(name: string, fn: (evt: unknown) => void) {
+      if (!this.map.has(name)) this.map.set(name, new Set());
+      this.map.get(name)?.add(fn);
+    }
+    off(name: string, fn: (evt: unknown) => void) {
+      this.map.get(name)?.delete(fn);
+    }
+    dispatch(name: string, payload?: unknown) {
+      for (const fn of this.map.get(name) ?? []) {
+        fn(payload);
+      }
+    }
   }
   class FakePDFLinkService {
     setViewer = vi.fn();
@@ -52,6 +79,8 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
     eventBus: FakeEventBus;
     pagesCount = 3;
     currentPageNumber = 1;
+    currentScale = 1;
+    currentScaleValue: string | null = null;
     setDocument: ReturnType<typeof vi.fn>;
     cleanup = vi.fn();
 
@@ -67,6 +96,7 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
       this.eventBus = options.eventBus;
       this.setDocument = vi.fn();
       setDocumentSpies.push(this.setDocument);
+      viewerInstances.push(this as unknown as FakeViewerLike);
     }
   }
   return {
@@ -123,5 +153,33 @@ describe("<PdfViewer /> (rendering pipeline)", () => {
       expect(setDocumentSpies[0]).toBeDefined();
     });
     expect(setDocumentSpies[0]).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { mode: undefined, expected: "auto", desc: "defaults to 'auto'" },
+    {
+      mode: "page-width" as const,
+      expected: "page-width",
+      desc: "honours defaultZoomMode='page-width'",
+    },
+    { mode: "page-fit" as const, expected: "page-fit", desc: "honours defaultZoomMode='page-fit'" },
+    {
+      mode: "page-actual" as const,
+      expected: "page-actual",
+      desc: "honours defaultZoomMode='page-actual'",
+    },
+  ])("$desc on first pagesinit", async ({ mode, expected }) => {
+    setDocumentSpies.length = 0;
+    viewerInstances.length = 0;
+
+    render(<PdfViewer url="/sample.pdf" defaultZoomMode={mode} />);
+
+    await waitFor(() => expect(viewerInstances[0]).toBeDefined());
+    const v = viewerInstances[0];
+    if (!v) throw new Error("expected viewer");
+
+    // Simulate pdf.js firing pagesinit after pages are populated.
+    v.eventBus.dispatch("pagesinit");
+    expect(v.currentScaleValue).toBe(expected);
   });
 });

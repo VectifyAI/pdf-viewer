@@ -227,6 +227,10 @@ function modeBtn(active: boolean): CSSProperties {
 export const Draggable: Story = {
   args: {
     url: "/sample.pdf",
+    // Side-panel-style consumers usually want the page to actually fill
+    // the panel; "auto" caps scale at 1.25 so a portrait page in a wide
+    // container would otherwise look small.
+    defaultZoomMode: "page-width",
   },
   render: (args) => (
     <div

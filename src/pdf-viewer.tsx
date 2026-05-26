@@ -88,6 +88,7 @@ function PdfViewerEmpty({ ref, className, children }: PdfViewerEmptyProps) {
       clearHighlight: () => {},
       setRotation: () => {},
       setZoom: () => {},
+      setZoomMode: () => {},
     }),
     [],
   );
@@ -126,6 +127,7 @@ function PdfViewerSession({
   renderAnnotationLayer = false,
   defaultPage,
   currentPage,
+  defaultZoomMode,
   highlightAutoFadeMs,
   highlightFadeDurationMs,
   highlightTopOffset,
@@ -293,6 +295,9 @@ function PdfViewerSession({
       setZoom: (scale) => {
         store.setZoom(scale);
       },
+      setZoomMode: (mode) => {
+        store.setZoomMode(mode);
+      },
     }),
     [controller, store],
   );
@@ -327,6 +332,7 @@ function PdfViewerSession({
             pdfDocument={pdfDocument}
             renderTextLayer={renderTextLayer}
             renderAnnotationLayer={renderAnnotationLayer}
+            defaultZoomMode={defaultZoomMode}
             className={CONTAINER_BASE_CLASS}
             onViewerReady={handleViewerReady}
             onScroll={onScroll}

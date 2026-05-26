@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from "react";
+import type { NamedZoomMode } from "./context/pdf-store";
 
 /**
  * Normalized bounding box for block-level highlights.
@@ -71,6 +72,14 @@ export interface PdfViewerProps {
 
   /** React 19 ref-as-prop, forwards to {@link PdfViewerHandle}. */
   ref?: Ref<PdfViewerHandle>;
+
+  /**
+   * Initial pdf.js zoom mode applied on first paint. Default `"auto"` matches
+   * mozilla's reference viewer (caps scale at 1.25 so portrait pages don't
+   * overshoot in wide containers). Side-panel-style consumers usually want
+   * `"page-width"` so the page always fills the available width.
+   */
+  defaultZoomMode?: NamedZoomMode;
 
   /** Default for {@link ScrollToRegionOptions.autoFadeAfterMs}. */
   highlightAutoFadeMs?: number;
@@ -167,8 +176,15 @@ export interface PdfViewerHandle {
   /** Only multiples of 90 are accepted; other values are silently ignored. */
   setRotation: (rotation: 0 | 90 | 180 | 270) => void;
 
-  /** `1.0` = 100%. Clamped by pdf.js. */
+  /** `1.0` = 100%. Clamped by pdf.js. Switches zoom mode to `"custom"`. */
   setZoom: (scale: number) => void;
+
+  /**
+   * Switch to a pdf.js named zoom mode — pages then reflow against the
+   * container size and survive resize automatically. Use `"auto"` to revert
+   * to the default fit behaviour.
+   */
+  setZoomMode: (mode: NamedZoomMode) => void;
 }
 
 export interface ScrollToRegionOptions {

@@ -2,6 +2,7 @@ import { AnnotationMode, type PDFDocumentProxy } from "pdfjs-dist";
 import { EventBus, PDFLinkService, PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
 import { type CSSProperties, useRef } from "react";
 
+import type { NamedZoomMode } from "../context/pdf-store";
 import { useMountEffect } from "../hooks/use-mount-effect";
 import type { PdfViewerProps } from "../types";
 
@@ -34,6 +35,8 @@ interface PdfCanvasHostProps {
   pdfDocument: PDFDocumentProxy;
   renderTextLayer: NonNullable<PdfViewerProps["renderTextLayer"]>;
   renderAnnotationLayer: NonNullable<PdfViewerProps["renderAnnotationLayer"]>;
+  /** Initial named scale applied on `pagesinit`. Defaults to `"auto"`. */
+  defaultZoomMode?: NamedZoomMode;
   className?: string;
   /** Called exactly once per mount, synchronously inside the mount effect. */
   onViewerReady?: (viewer: PDFViewer) => void;
@@ -60,6 +63,7 @@ export function PdfCanvasHost({
   pdfDocument,
   renderTextLayer,
   renderAnnotationLayer,
+  defaultZoomMode = "auto",
   className,
   onViewerReady,
   onScroll,
@@ -98,14 +102,14 @@ export function PdfCanvasHost({
     });
     linkService.setViewer(pdfViewer);
 
-    // Seed the initial scale as the keyword "auto" so pages reflow against
+    // Seed the initial scale as a named keyword so pages reflow against
     // container width. The setter is a no-op before `_pages` is populated,
     // which `pagesinit` announces.
     eventBus.on(
       "pagesinit",
       () => {
         if (pdfViewer.currentScaleValue === undefined || pdfViewer.currentScaleValue === null) {
-          pdfViewer.currentScaleValue = "auto";
+          pdfViewer.currentScaleValue = defaultZoomMode;
         }
       },
       { once: true },
