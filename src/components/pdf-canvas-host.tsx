@@ -13,6 +13,10 @@ const PINCH_DRAWING_DELAY_MS = 400;
 // scale by more than ~50%.
 const WHEEL_DELTA_CLAMP = 50;
 const WHEEL_SCALE_SENSITIVITY = 0.01;
+// Pixels the pointer must travel before we claim the gesture as a pan and
+// preventDefault. Below this threshold the gesture is treated as a click,
+// so native text selection still works.
+const PAN_ACTIVATION_THRESHOLD_PX = 4;
 
 // `TextLayerMode` constants aren't in `pdf_viewer.mjs`'s public exports;
 // the numeric values have been stable since pdf.js 4.x.
@@ -201,11 +205,11 @@ export function PdfCanvasHost({
     // browser's default Ctrl+wheel page zoom.
     container.addEventListener("wheel", handleWheel, { passive: false });
 
-    // Click-and-drag panning while zoomed past 100%. At scale <= 1 the
-    // listener short-circuits before doing anything observable, so text
-    // selection, link clicks, and the native cursor are untouched. The
-    // cursor itself is reflected by `scalechanging` so it stays in sync
-    // with pinch/wheel zoom too — not just toolbar +/- clicks.
+    // Click-and-drag panning while zoomed past 100%. The handler stays
+    // dormant until the pointer moves further than PAN_ACTIVATION_THRESHOLD_PX
+    // — only then does it claim the gesture and preventDefault. Below that
+    // the browser's native click/text-selection path runs untouched, so a
+    // simple click never blocks text selection even at scale > 1.
     let activePan: { pointerId: number; cleanup: () => void } | null = null;
 
     const updatePanCursor = () => {
@@ -220,35 +224,64 @@ export function PdfCanvasHost({
       if (pdfViewer.currentScale <= 1) return;
       if (activePan !== null) return;
 
-      // preventDefault stops the browser from starting a text-selection
-      // gesture; setPointerCapture routes subsequent moves to us even if
-      // the cursor leaves the container.
-      event.preventDefault();
-      try {
-        container.setPointerCapture(event.pointerId);
-      } catch {
-        // Pointer capture is best-effort — some synthetic events refuse.
-      }
-
       const startX = event.clientX;
       const startY = event.clientY;
       const startLeft = container.scrollLeft;
       const startTop = container.scrollTop;
-      container.style.cursor = "grabbing";
+      const pointerId = event.pointerId;
+      let promoted = false;
 
-      const handleMove = (moveEvent: PointerEvent) => {
+      const scrollFromStart = (moveEvent: PointerEvent): void => {
         container.scrollLeft = startLeft - (moveEvent.clientX - startX);
         container.scrollTop = startTop - (moveEvent.clientY - startY);
       };
 
-      const cleanup = () => {
+      // Promote the pending gesture into a real pan. We only call
+      // preventDefault / setPointerCapture *here* — by this point the
+      // pointer has moved past the activation threshold, so we are
+      // confident the user wanted to drag, not select text.
+      const promoteToPan = (moveEvent: PointerEvent): void => {
+        promoted = true;
+        moveEvent.preventDefault();
+        try {
+          container.setPointerCapture(pointerId);
+        } catch {
+          // Pointer capture is best-effort — some synthetic events refuse.
+        }
+        // A native text selection may already have started in the few
+        // pixels before activation; clear it so the user isn't left with
+        // a stray highlight after panning.
+        const selection = container.ownerDocument?.defaultView?.getSelection();
+        if (selection && !selection.isCollapsed) {
+          selection.removeAllRanges();
+        }
+        container.style.cursor = "grabbing";
+        scrollFromStart(moveEvent);
+      };
+
+      const handleMove = (moveEvent: PointerEvent): void => {
+        if (moveEvent.pointerId !== pointerId) return;
+        if (promoted) {
+          scrollFromStart(moveEvent);
+          return;
+        }
+        const dx = moveEvent.clientX - startX;
+        const dy = moveEvent.clientY - startY;
+        if (dx * dx + dy * dy >= PAN_ACTIVATION_THRESHOLD_PX * PAN_ACTIVATION_THRESHOLD_PX) {
+          promoteToPan(moveEvent);
+        }
+      };
+
+      const cleanup = (): void => {
         container.removeEventListener("pointermove", handleMove);
         container.removeEventListener("pointerup", cleanup);
         container.removeEventListener("pointercancel", cleanup);
-        try {
-          container.releasePointerCapture(event.pointerId);
-        } catch {
-          // Already released by the browser.
+        if (promoted) {
+          try {
+            container.releasePointerCapture(pointerId);
+          } catch {
+            // Already released by the browser.
+          }
         }
         activePan = null;
         updatePanCursor();
@@ -257,7 +290,7 @@ export function PdfCanvasHost({
       container.addEventListener("pointermove", handleMove);
       container.addEventListener("pointerup", cleanup);
       container.addEventListener("pointercancel", cleanup);
-      activePan = { pointerId: event.pointerId, cleanup };
+      activePan = { pointerId, cleanup };
     };
 
     container.addEventListener("pointerdown", handlePointerDown);
