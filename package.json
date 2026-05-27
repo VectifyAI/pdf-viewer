@@ -1,6 +1,6 @@
 {
   "name": "@pageindex/pdf-viewer",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "React PDF viewer built on pdf.js 5.x with block-level highlighting and virtualized rendering",
   "type": "module",
   "sideEffects": false,
