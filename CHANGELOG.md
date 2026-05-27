@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.3.0...pdf-viewer-v0.3.1) (2026-05-27)
+
+
+### Bug Fixes
+
+* **viewer:** defer mouse-pan preventDefault until drag activation ([df9ed5c](https://github.com/VectifyAI/pdf-viewer/commit/df9ed5ce18ebd9ed2dfc9bf2ce966822d1d08a9b))
+
 ## [0.3.0](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.2.0...pdf-viewer-v0.3.0) (2026-05-26)
 
 
