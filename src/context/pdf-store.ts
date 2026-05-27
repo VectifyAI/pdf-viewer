@@ -200,11 +200,10 @@ export function createPdfStore(): PdfStore & InternalPdfStoreApi {
         if (typeof evt?.scale !== "number" || !Number.isFinite(evt.scale)) {
           return;
         }
-        // `presetValue` distinguishes a named-mode scale (`"auto"`, …) from
-        // a numeric one — pdf.js sets it iff the scale was applied via
-        // `currentScaleValue = "<keyword>"`. The container-resize handler
-        // re-applies the same keyword on resize for named modes, so the
-        // mode label needs to survive across resize-driven events too.
+        // pdf.js emits this event for every scale change — including the
+        // container-resize handler re-applying a keyword — so deriving
+        // mode from `presetValue` here keeps the label correct without
+        // any extra bookkeeping.
         const mode: ZoomMode = isNamedZoomMode(evt.presetValue) ? evt.presetValue : "custom";
         setState({ zoom: evt.scale, zoomMode: mode });
       };

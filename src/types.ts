@@ -113,11 +113,11 @@ export interface PdfViewerProps {
   enablePinchZoom?: boolean;
 
   /**
-   * Enable click-and-drag panning when zoomed beyond 100%. While `scale > 1`,
-   * the cursor becomes `grab`; left-button drag scrolls the container via
-   * `scrollBy()`. At `scale <= 1` the listener is inert so text selection,
-   * annotation interactions, and the default cursor are preserved.
-   * Default `true`.
+   * Enable click-and-drag panning when zoomed beyond 100%. The gesture
+   * stays passive until the pointer moves past a small activation
+   * threshold, so a simple click never blocks native text selection;
+   * past the threshold the cursor becomes `grabbing` and the container
+   * scrolls. At `scale <= 1` the listener is fully inert. Default `true`.
    */
   enableMousePan?: boolean;
 
