@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.2.0...pdf-viewer-v0.3.0) (2026-05-26)
+
+
+### Features
+
+* **viewer:** add defaultZoomMode prop and setZoomMode on the handle ([3b7ef7e](https://github.com/VectifyAI/pdf-viewer/commit/3b7ef7e2956a630156bd8c798af6145f5517049b))
+
 ## [0.2.0](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.1.0...pdf-viewer-v0.2.0) (2026-05-26)
 
 
