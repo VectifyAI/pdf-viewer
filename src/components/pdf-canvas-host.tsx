@@ -98,14 +98,24 @@ export function PdfCanvasHost({
       return;
     }
 
+    // Aborted on cleanup so pdf.js detaches its ResizeObserver and scroll listener.
+    const lifecycleController = new AbortController();
+
     const eventBus = new EventBus();
     const linkService = new PDFLinkService({ eventBus });
 
-    const pdfViewer = new PDFViewer({
+    // `abortSignal` is accepted at runtime since pdf.js 5.x but missing from
+    // its public .d.ts; widen the constructor parameter type so TS is happy.
+    const pdfViewer = new (
+      PDFViewer as unknown as new (
+        opts: ConstructorParameters<typeof PDFViewer>[0] & { abortSignal?: AbortSignal },
+      ) => PDFViewer
+    )({
       container,
       viewer,
       eventBus,
       linkService,
+      abortSignal: lifecycleController.signal,
       textLayerMode: renderTextLayer ? TextLayerMode.ENABLE : TextLayerMode.DISABLE,
       annotationMode: renderAnnotationLayer ? AnnotationMode.ENABLE_FORMS : AnnotationMode.DISABLE,
       // PdfViewerOptions is forwarded as-is. pdf.js reads each field via
@@ -281,10 +291,13 @@ export function PdfCanvasHost({
         }
       };
 
+      // Listen on the document so a release outside the container still
+      // tears down the listeners (the pending gesture has no pointer capture).
+      const target: Document | HTMLElement = container.ownerDocument ?? container;
       const cleanup = (): void => {
-        container.removeEventListener("pointermove", handleMove);
-        container.removeEventListener("pointerup", cleanup);
-        container.removeEventListener("pointercancel", cleanup);
+        target.removeEventListener("pointermove", handleMove as EventListener);
+        target.removeEventListener("pointerup", cleanup);
+        target.removeEventListener("pointercancel", cleanup);
         if (promoted) {
           try {
             container.releasePointerCapture(pointerId);
@@ -296,9 +309,9 @@ export function PdfCanvasHost({
         updatePanCursor();
       };
 
-      container.addEventListener("pointermove", handleMove);
-      container.addEventListener("pointerup", cleanup);
-      container.addEventListener("pointercancel", cleanup);
+      target.addEventListener("pointermove", handleMove as EventListener);
+      target.addEventListener("pointerup", cleanup);
+      target.addEventListener("pointercancel", cleanup);
       activePan = { pointerId, cleanup };
     };
 
@@ -315,6 +328,7 @@ export function PdfCanvasHost({
       pinchAbortController.abort();
       touchManager?.destroy();
       pdfViewer.cleanup();
+      lifecycleController.abort();
     };
   });
 

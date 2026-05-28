@@ -204,7 +204,7 @@ export function createPdfStore(): PdfStore & InternalPdfStoreApi {
       };
     },
     setPage(page) {
-      if (!viewer || !Number.isFinite(page)) {
+      if (!viewer || !Number.isInteger(page)) {
         return;
       }
       const total = viewer.pagesCount;

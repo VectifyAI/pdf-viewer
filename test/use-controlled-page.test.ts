@@ -261,6 +261,25 @@ describe("useControlledPage", () => {
     expect(viewer.setCount).toBe(setCountBefore);
   });
 
+  it("ignores non-integer pages from goToPage / currentPage so pdf.js never gets a fractional write", () => {
+    const { result, rerender } = renderHook(
+      ({ currentPage }: { currentPage: number | undefined }) =>
+        useControlledPage({
+          pdfViewer: asPdfViewer(viewer),
+          currentPage,
+        }),
+      { initialProps: { currentPage: undefined as number | undefined } },
+    );
+    const setCountBefore = viewer.setCount;
+
+    act(() => result.current.goToPage(1.5));
+    act(() => result.current.goToPage(Number.POSITIVE_INFINITY));
+    act(() => result.current.goToPage(Number.NaN));
+    rerender({ currentPage: 2.5 });
+
+    expect(viewer.setCount).toBe(setCountBefore);
+  });
+
   it("queues goToPage requests issued before the viewer is ready", () => {
     const { result, rerender } = renderHook(
       ({ pdfViewer }: { pdfViewer: FakePdfViewer | null }) =>

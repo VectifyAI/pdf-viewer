@@ -152,14 +152,14 @@ export function useControlledPage(options: UseControlledPageOptions): Controlled
       defaultPageAppliedRef.current = true;
       return;
     }
-    if (defaultPage != null && defaultPage >= 1) {
+    if (defaultPage != null && Number.isInteger(defaultPage) && defaultPage >= 1) {
       defaultPageAppliedRef.current = true;
       dispatchPageRef.current(defaultPage);
     }
   }, [pdfViewer, defaultPage, currentPage]);
 
   useExternalEffect(() => {
-    if (!pdfViewer || currentPage == null || currentPage < 1) {
+    if (!pdfViewer || currentPage == null || !Number.isInteger(currentPage) || currentPage < 1) {
       return;
     }
     if (currentPage === lastDispatchedRef.current) {
@@ -169,7 +169,7 @@ export function useControlledPage(options: UseControlledPageOptions): Controlled
   }, [pdfViewer, currentPage]);
 
   const goToPage = useCallback((page: number) => {
-    if (typeof page !== "number" || page < 1) {
+    if (!Number.isInteger(page) || page < 1) {
       return;
     }
     if (page === lastDispatchedRef.current) {

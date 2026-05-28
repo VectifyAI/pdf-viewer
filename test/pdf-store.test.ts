@@ -115,6 +115,10 @@ describe("createPdfStore", () => {
     const before = { ...viewer };
     store.setPage(0);
     store.setPage(99);
+    // Non-integers (fractional / NaN / Infinity) would crash pdf.js if forwarded.
+    store.setPage(1.5);
+    store.setPage(Number.NaN);
+    store.setPage(Number.POSITIVE_INFINITY);
     store.setZoom(0);
     store.setZoom(Number.NaN);
     // 45 is not in {0,90,180,270}

@@ -186,6 +186,11 @@ const PdfViewerSession = forwardRef<PdfViewerHandle, PdfViewerSessionProps>(
     const highlightResetZoomRef = useRef(highlightResetZoom);
     highlightResetZoomRef.current = highlightResetZoom;
 
+    const onLoadSuccessRef = useRef(onLoadSuccess);
+    onLoadSuccessRef.current = onLoadSuccess;
+    const onLoadErrorRef = useRef(onLoadError);
+    onLoadErrorRef.current = onLoadError;
+
     // Async `getPage().then(...)` checks this against its captured value to
     // bail when a newer call (or `clearHighlight`) has superseded it.
     const scrollGenerationRef = useRef(0);
@@ -203,7 +208,10 @@ const PdfViewerSession = forwardRef<PdfViewerHandle, PdfViewerSessionProps>(
         fadeEndTimerRef.current = null;
       }
     };
-    useMountEffect(() => () => clearFadeTimersRef.current());
+    useMountEffect(() => () => {
+      clearFadeTimersRef.current();
+      scrollGenerationRef.current++;
+    });
 
     useMountEffect(() => {
       checkPdfjsVersion();
@@ -234,14 +242,14 @@ const PdfViewerSession = forwardRef<PdfViewerHandle, PdfViewerSessionProps>(
           }
           setPdfDocument(doc);
           store.setIsLoading(false);
-          onLoadSuccess?.(doc.numPages);
+          onLoadSuccessRef.current?.(doc.numPages);
         },
         (rawError: unknown) => {
           if (cancelled) {
             return;
           }
           store.setIsLoading(false);
-          onLoadError?.(classifyPdfError(rawError, url));
+          onLoadErrorRef.current?.(classifyPdfError(rawError, url));
         },
       );
 
