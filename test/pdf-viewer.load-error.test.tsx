@@ -57,7 +57,13 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
   };
 });
 
-import { PdfDownloadError, PdfViewer } from "../src";
+import { PdfDownloadError, PdfViewer, usePdfDocument } from "../src";
+
+function LoadingProbe({ onValue }: { onValue: (isLoading: boolean) => void }) {
+  const { isLoading } = usePdfDocument();
+  onValue(isLoading);
+  return null;
+}
 
 describe("<PdfViewer /> (failure path)", () => {
   it("invokes onLoadError with a PdfDownloadError when getDocument rejects", async () => {
@@ -80,5 +86,15 @@ describe("<PdfViewer /> (failure path)", () => {
     const error = firstCall?.[0] as Error;
     expect(error).toBeInstanceOf(PdfDownloadError);
     expect((error as PdfDownloadError).url).toBe("/does-not-exist.pdf");
+  });
+
+  it("flips isLoading to false after getDocument rejects", async () => {
+    let latest: boolean | null = null;
+    render(
+      <PdfViewer url="/does-not-exist.pdf" onLoadError={vi.fn()}>
+        <LoadingProbe onValue={(v) => (latest = v)} />
+      </PdfViewer>,
+    );
+    await waitFor(() => expect(latest).toBe(false));
   });
 });

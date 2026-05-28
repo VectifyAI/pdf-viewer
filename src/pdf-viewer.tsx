@@ -1,6 +1,13 @@
 import { getDocument, type PDFDocumentProxy } from "pdfjs-dist";
 import type { PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
-import { type CSSProperties, useImperativeHandle, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  forwardRef,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { HighlightOverlay } from "./components/highlight-overlay";
 import { PdfCanvasHost } from "./components/pdf-canvas-host";
@@ -12,7 +19,7 @@ import { assertBBox, bboxToPdfDestArray, bboxToViewportRect } from "./lib/coords
 import { classifyPdfError } from "./lib/errors";
 import { isDevEnv } from "./lib/is-dev-env";
 import { checkPdfjsVersion } from "./lib/version";
-import type { BBox, PdfViewerProps, ScrollToRegionOptions } from "./types";
+import type { BBox, PdfViewerHandle, PdfViewerProps, ScrollToRegionOptions } from "./types";
 
 const ROOT_BASE_CLASS = "pdfv-root";
 const CONTAINER_BASE_CLASS = "pdfv-container";
@@ -55,29 +62,34 @@ interface HighlightState {
  * consumers compose toolbar/skeleton/highlight visuals through `children`,
  * the granular hooks, and `ref`.
  */
-export function PdfViewer(props: PdfViewerProps) {
-  if (!props.url) {
-    return (
-      <PdfViewerEmpty ref={props.ref} className={props.className}>
-        {props.children}
-      </PdfViewerEmpty>
-    );
-  }
+export const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(
+  function PdfViewer(props, ref) {
+    if (!props.url) {
+      return (
+        <PdfViewerEmpty ref={ref} className={props.className}>
+          {props.children}
+        </PdfViewerEmpty>
+      );
+    }
 
-  // `currentPage` is intentionally excluded — remounting on every page change
-  // would destroy the pdf.js viewer.
-  const sessionKey = [
-    props.url,
-    props.renderTextLayer === false ? "no-text" : "text",
-    props.renderAnnotationLayer === true ? "annot" : "no-annot",
-  ].join("|");
+    // `currentPage` is intentionally excluded — remounting on every page change
+    // would destroy the pdf.js viewer.
+    const sessionKey = [
+      props.url,
+      props.renderTextLayer === false ? "no-text" : "text",
+      props.renderAnnotationLayer === true ? "annot" : "no-annot",
+    ].join("|");
 
-  return <PdfViewerSession key={sessionKey} {...props} url={props.url} />;
-}
+    return <PdfViewerSession key={sessionKey} {...props} url={props.url} ref={ref} />;
+  },
+);
 
-interface PdfViewerEmptyProps extends Pick<PdfViewerProps, "ref" | "className" | "children"> {}
+interface PdfViewerEmptyProps extends Pick<PdfViewerProps, "className" | "children"> {}
 
-function PdfViewerEmpty({ ref, className, children }: PdfViewerEmptyProps) {
+const PdfViewerEmpty = forwardRef<PdfViewerHandle, PdfViewerEmptyProps>(function PdfViewerEmpty(
+  { className, children },
+  ref,
+) {
   useImperativeHandle(
     ref,
     () => ({
@@ -114,223 +126,290 @@ function PdfViewerEmpty({ ref, className, children }: PdfViewerEmptyProps) {
       </div>
     </PdfProvider>
   );
-}
+});
 
 interface PdfViewerSessionProps extends Omit<PdfViewerProps, "url"> {
   url: string;
 }
 
-function PdfViewerSession({
-  url,
-  className,
-  renderTextLayer = true,
-  renderAnnotationLayer = false,
-  defaultPage,
-  currentPage,
-  defaultZoomMode,
-  highlightAutoFadeMs,
-  highlightFadeDurationMs,
-  highlightTopOffset,
-  highlightTopOffsetRatio,
-  highlightResetZoom,
-  enablePinchZoom,
-  enableMousePan,
-  documentOptions,
-  viewerOptions,
-  renderHighlight,
-  onLoadSuccess,
-  onLoadError,
-  onPageChange,
-  onTotalPagesChange,
-  onScroll,
-  ref,
-  children,
-}: PdfViewerSessionProps) {
-  const [pdfDocument, setPdfDocument] = useState<PDFDocumentProxy | null>(null);
-  const [pdfViewer, setPdfViewer] = useState<PDFViewer | null>(null);
-  const [highlight, setHighlight] = useState<HighlightState | null>(null);
+const PdfViewerSession = forwardRef<PdfViewerHandle, PdfViewerSessionProps>(
+  function PdfViewerSession(
+    {
+      url,
+      className,
+      renderTextLayer = true,
+      renderAnnotationLayer = false,
+      defaultPage,
+      currentPage,
+      defaultZoomMode,
+      highlightAutoFadeMs,
+      highlightFadeDurationMs,
+      highlightTopOffset,
+      highlightTopOffsetRatio,
+      highlightResetZoom,
+      enablePinchZoom,
+      enableMousePan,
+      documentOptions,
+      viewerOptions,
+      renderHighlight,
+      onLoadSuccess,
+      onLoadError,
+      onPageChange,
+      onTotalPagesChange,
+      onScroll,
+      children,
+    }: PdfViewerSessionProps,
+    ref,
+  ) {
+    const [pdfDocument, setPdfDocument] = useState<PDFDocumentProxy | null>(null);
+    const [pdfViewer, setPdfViewer] = useState<PDFViewer | null>(null);
+    const [highlight, setHighlight] = useState<HighlightState | null>(null);
 
-  const store = useMemo(() => createPdfStore(), []);
+    const store = useMemo(() => createPdfStore(), []);
 
-  // Refs (not state) so tripping a warning never causes a rerender or
-  // suppresses across mounts.
-  const defaultPlusCurrentWarnedRef = useRef(false);
-  const mixedModeWarnedRef = useRef(false);
-  warnOnDefaultPlusCurrent(defaultPage, currentPage, defaultPlusCurrentWarnedRef);
+    // Refs (not state) so tripping a warning never causes a rerender or
+    // suppresses across mounts.
+    const defaultPlusCurrentWarnedRef = useRef(false);
+    const mixedModeWarnedRef = useRef(false);
+    warnOnDefaultPlusCurrent(defaultPage, currentPage, defaultPlusCurrentWarnedRef);
 
-  // Read defaults via ref at call time so prop changes don't rebuild the
-  // imperative handle.
-  const highlightAutoFadeMsRef = useRef(highlightAutoFadeMs);
-  highlightAutoFadeMsRef.current = highlightAutoFadeMs;
-  const highlightFadeDurationMsRef = useRef(highlightFadeDurationMs);
-  highlightFadeDurationMsRef.current = highlightFadeDurationMs;
-  const highlightTopOffsetRef = useRef(highlightTopOffset);
-  highlightTopOffsetRef.current = highlightTopOffset;
-  const highlightTopOffsetRatioRef = useRef(highlightTopOffsetRatio);
-  highlightTopOffsetRatioRef.current = highlightTopOffsetRatio;
-  const highlightResetZoomRef = useRef(highlightResetZoom);
-  highlightResetZoomRef.current = highlightResetZoom;
+    // Read defaults via ref at call time so prop changes don't rebuild the
+    // imperative handle.
+    const highlightAutoFadeMsRef = useRef(highlightAutoFadeMs);
+    highlightAutoFadeMsRef.current = highlightAutoFadeMs;
+    const highlightFadeDurationMsRef = useRef(highlightFadeDurationMs);
+    highlightFadeDurationMsRef.current = highlightFadeDurationMs;
+    const highlightTopOffsetRef = useRef(highlightTopOffset);
+    highlightTopOffsetRef.current = highlightTopOffset;
+    const highlightTopOffsetRatioRef = useRef(highlightTopOffsetRatio);
+    highlightTopOffsetRatioRef.current = highlightTopOffsetRatio;
+    const highlightResetZoomRef = useRef(highlightResetZoom);
+    highlightResetZoomRef.current = highlightResetZoom;
 
-  const fadeStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const fadeEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clearFadeTimersRef = useRef<() => void>(() => {});
-  clearFadeTimersRef.current = () => {
-    if (fadeStartTimerRef.current !== null) {
-      clearTimeout(fadeStartTimerRef.current);
-      fadeStartTimerRef.current = null;
-    }
-    if (fadeEndTimerRef.current !== null) {
-      clearTimeout(fadeEndTimerRef.current);
-      fadeEndTimerRef.current = null;
-    }
-  };
-  useMountEffect(() => () => clearFadeTimersRef.current());
+    // Async `getPage().then(...)` checks this against its captured value to
+    // bail when a newer call (or `clearHighlight`) has superseded it.
+    const scrollGenerationRef = useRef(0);
 
-  useMountEffect(() => {
-    checkPdfjsVersion();
-
-    let cancelled = false;
-    // `documentOptions` is captured at mount; changing it later won't
-    // restart the load (documented contract). Url changes already remount
-    // via PdfViewer's `key`, which threads the new options through.
-    const loadingTask = getDocument({ url, ...documentOptions });
-    // pdf.js types `onProgress` as `Function`; assign through `unknown` so
-    // we can use the concrete `{ loaded, total }` shape it actually fires.
-    (
-      loadingTask as unknown as {
-        onProgress: (data: { loaded: number; total: number }) => void;
+    const fadeStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const fadeEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const clearFadeTimersRef = useRef<() => void>(() => {});
+    clearFadeTimersRef.current = () => {
+      if (fadeStartTimerRef.current !== null) {
+        clearTimeout(fadeStartTimerRef.current);
+        fadeStartTimerRef.current = null;
       }
-    ).onProgress = (data) => {
-      if (cancelled) return;
-      const loaded = typeof data?.loaded === "number" ? data.loaded : 0;
-      const total = typeof data?.total === "number" ? data.total : 0;
-      store.setLoadProgress({ loaded, total });
+      if (fadeEndTimerRef.current !== null) {
+        clearTimeout(fadeEndTimerRef.current);
+        fadeEndTimerRef.current = null;
+      }
+    };
+    useMountEffect(() => () => clearFadeTimersRef.current());
+
+    useMountEffect(() => {
+      checkPdfjsVersion();
+
+      let cancelled = false;
+      // `documentOptions` is captured at mount; changing it later won't
+      // restart the load (documented contract). Url changes already remount
+      // via PdfViewer's `key`, which threads the new options through.
+      const loadingTask = getDocument({ url, ...documentOptions });
+      // pdf.js types `onProgress` as `Function`; assign through `unknown` so
+      // we can use the concrete `{ loaded, total }` shape it actually fires.
+      (
+        loadingTask as unknown as {
+          onProgress: (data: { loaded: number; total: number }) => void;
+        }
+      ).onProgress = (data) => {
+        if (cancelled) return;
+        const loaded = typeof data?.loaded === "number" ? data.loaded : 0;
+        const total = typeof data?.total === "number" ? data.total : 0;
+        store.setLoadProgress({ loaded, total });
+      };
+
+      loadingTask.promise.then(
+        (doc) => {
+          if (cancelled) {
+            doc.destroy();
+            return;
+          }
+          setPdfDocument(doc);
+          store.setIsLoading(false);
+          onLoadSuccess?.(doc.numPages);
+        },
+        (rawError: unknown) => {
+          if (cancelled) {
+            return;
+          }
+          store.setIsLoading(false);
+          onLoadError?.(classifyPdfError(rawError, url));
+        },
+      );
+
+      return () => {
+        cancelled = true;
+        loadingTask.destroy().catch(() => {});
+        store.setLoadProgress(null);
+      };
+    });
+
+    useMountEffect(() => {
+      return () => {
+        store.detachViewer();
+      };
+    });
+    const handleViewerReady = (viewer: PDFViewer): void => {
+      setPdfViewer(viewer);
+      store.attachViewer(viewer);
     };
 
-    loadingTask.promise.then(
-      (doc) => {
-        if (cancelled) {
-          doc.destroy();
-          return;
-        }
-        setPdfDocument(doc);
-        store.setIsLoading(false);
-        onLoadSuccess?.(doc.numPages);
-      },
-      (rawError: unknown) => {
-        if (cancelled) {
-          return;
-        }
-        onLoadError?.(classifyPdfError(rawError, url));
-      },
+    const controller = useControlledPage({
+      pdfViewer,
+      currentPage,
+      defaultPage,
+      onPageChange,
+      onTotalPagesChange,
+    });
+
+    // Refs let the imperative handle read the latest values without being
+    // rebuilt on every page or viewer change.
+    const currentPageRef = useRef(currentPage);
+    currentPageRef.current = currentPage;
+    const pdfViewerRef = useRef(pdfViewer);
+    pdfViewerRef.current = pdfViewer;
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        goToPage: (page: number) => {
+          warnOnMixedMode(currentPageRef.current, mixedModeWarnedRef);
+          controller.goToPage(page);
+        },
+        getCurrentPage: () => controller.getCurrentPage(),
+        getTotalPages: () => controller.getTotalPages(),
+        scrollToRegion: (page: number, bbox: BBox, options?: ScrollToRegionOptions) => {
+          assertBBox(bbox);
+          const viewer = pdfViewerRef.current;
+          if (!viewer) {
+            return;
+          }
+          clearFadeTimersRef.current();
+          const generation = ++scrollGenerationRef.current;
+          const fadeAfterMs = options?.autoFadeAfterMs ?? highlightAutoFadeMsRef.current;
+          const fadeDurationMs =
+            options?.fadeDurationMs ??
+            highlightFadeDurationMsRef.current ??
+            DEFAULT_FADE_DURATION_MS;
+          const resetZoom = options?.resetZoom ?? highlightResetZoomRef.current ?? false;
+          // Reset zoom BEFORE measuring topOffset / page geometry: the scale
+          // setter synchronously rewrites page-div widths/heights, and our
+          // scroll path reads `getBoundingClientRect`. Without this order,
+          // we'd land using the pre-reset layout and the bbox would jump.
+          if (resetZoom && viewer.currentScale !== 1) {
+            viewer.currentScale = 1;
+          }
+          const topOffset = resolveTopOffset(
+            viewer,
+            options?.topOffset ?? highlightTopOffsetRef.current,
+            options?.topOffsetRatio ?? highlightTopOffsetRatioRef.current,
+          );
+
+          scrollToRegionImpl(
+            viewer,
+            page,
+            bbox,
+            topOffset,
+            fadeDurationMs,
+            setHighlight,
+            () => generation === scrollGenerationRef.current,
+          );
+
+          if (typeof fadeAfterMs === "number" && fadeAfterMs > 0) {
+            fadeStartTimerRef.current = setTimeout(() => {
+              fadeStartTimerRef.current = null;
+              if (generation !== scrollGenerationRef.current) {
+                return;
+              }
+              setHighlight((prev) => (prev ? { ...prev, fading: true } : null));
+              fadeEndTimerRef.current = setTimeout(() => {
+                fadeEndTimerRef.current = null;
+                if (generation !== scrollGenerationRef.current) {
+                  return;
+                }
+                setHighlight(null);
+              }, fadeDurationMs);
+            }, fadeAfterMs);
+          }
+        },
+        clearHighlight: () => {
+          scrollGenerationRef.current++;
+          clearFadeTimersRef.current();
+          setHighlight(null);
+        },
+        setRotation: (rotation) => {
+          store.setRotation(rotation);
+        },
+        setZoom: (scale) => {
+          store.setZoom(scale);
+        },
+        setZoomMode: (mode) => {
+          store.setZoomMode(mode);
+        },
+      }),
+      [controller, store],
     );
 
-    return () => {
-      cancelled = true;
-      loadingTask.destroy().catch(() => {});
-      store.setLoadProgress(null);
-    };
-  });
+    const rootClassName = [ROOT_BASE_CLASS, className].filter(Boolean).join(" ");
 
-  useMountEffect(() => {
-    return () => {
-      store.detachViewer();
-    };
-  });
-  const handleViewerReady = (viewer: PDFViewer): void => {
-    setPdfViewer(viewer);
-    store.attachViewer(viewer);
-  };
+    if (!pdfDocument) {
+      // Hold the viewport open while loading. No built-in skeleton — `children`
+      // is rendered both as the loading slot (consumers reading `usePdfDocument`
+      // can show a spinner) and as the footer slot once the document arrives.
+      return (
+        <PdfProvider value={store}>
+          <div className={rootClassName} style={ROOT_STYLE}>
+            <div className="pdfv-canvas-slot" style={CANVAS_SLOT_STYLE}>
+              <div
+                className={CONTAINER_BASE_CLASS}
+                aria-busy="true"
+                style={EMPTY_CONTAINER_STYLE}
+              />
+            </div>
+            {children !== undefined ? (
+              <div className="pdfv-footer-slot" style={FOOTER_SLOT_STYLE}>
+                {children}
+              </div>
+            ) : null}
+          </div>
+        </PdfProvider>
+      );
+    }
 
-  const controller = useControlledPage({
-    pdfViewer,
-    currentPage,
-    defaultPage,
-    onPageChange,
-    onTotalPagesChange,
-  });
-
-  // Refs let the imperative handle read the latest values without being
-  // rebuilt on every page or viewer change.
-  const currentPageRef = useRef(currentPage);
-  currentPageRef.current = currentPage;
-  const pdfViewerRef = useRef(pdfViewer);
-  pdfViewerRef.current = pdfViewer;
-
-  useImperativeHandle(
-    ref,
-    () => ({
-      goToPage: (page: number) => {
-        warnOnMixedMode(currentPageRef.current, mixedModeWarnedRef);
-        controller.goToPage(page);
-      },
-      getCurrentPage: () => controller.getCurrentPage(),
-      getTotalPages: () => controller.getTotalPages(),
-      scrollToRegion: (page: number, bbox: BBox, options?: ScrollToRegionOptions) => {
-        assertBBox(bbox);
-        const viewer = pdfViewerRef.current;
-        if (!viewer) {
-          return;
-        }
-        clearFadeTimersRef.current();
-        const fadeAfterMs = options?.autoFadeAfterMs ?? highlightAutoFadeMsRef.current;
-        const fadeDurationMs =
-          options?.fadeDurationMs ?? highlightFadeDurationMsRef.current ?? DEFAULT_FADE_DURATION_MS;
-        const resetZoom = options?.resetZoom ?? highlightResetZoomRef.current ?? false;
-        // Reset zoom BEFORE measuring topOffset / page geometry: the scale
-        // setter synchronously rewrites page-div widths/heights, and our
-        // scroll path reads `getBoundingClientRect`. Without this order,
-        // we'd land using the pre-reset layout and the bbox would jump.
-        if (resetZoom && viewer.currentScale !== 1) {
-          viewer.currentScale = 1;
-        }
-        const topOffset = resolveTopOffset(
-          viewer,
-          options?.topOffset ?? highlightTopOffsetRef.current,
-          options?.topOffsetRatio ?? highlightTopOffsetRatioRef.current,
-        );
-
-        scrollToRegionImpl(viewer, page, bbox, topOffset, fadeDurationMs, setHighlight);
-
-        if (typeof fadeAfterMs === "number" && fadeAfterMs > 0) {
-          fadeStartTimerRef.current = setTimeout(() => {
-            fadeStartTimerRef.current = null;
-            setHighlight((prev) => (prev ? { ...prev, fading: true } : null));
-            fadeEndTimerRef.current = setTimeout(() => {
-              fadeEndTimerRef.current = null;
-              setHighlight(null);
-            }, fadeDurationMs);
-          }, fadeAfterMs);
-        }
-      },
-      clearHighlight: () => {
-        clearFadeTimersRef.current();
-        setHighlight(null);
-      },
-      setRotation: (rotation) => {
-        store.setRotation(rotation);
-      },
-      setZoom: (scale) => {
-        store.setZoom(scale);
-      },
-      setZoomMode: (mode) => {
-        store.setZoomMode(mode);
-      },
-    }),
-    [controller, store],
-  );
-
-  const rootClassName = [ROOT_BASE_CLASS, className].filter(Boolean).join(" ");
-
-  if (!pdfDocument) {
-    // Hold the viewport open while loading. No built-in skeleton — `children`
-    // is rendered both as the loading slot (consumers reading `usePdfDocument`
-    // can show a spinner) and as the footer slot once the document arrives.
     return (
       <PdfProvider value={store}>
         <div className={rootClassName} style={ROOT_STYLE}>
           <div className="pdfv-canvas-slot" style={CANVAS_SLOT_STYLE}>
-            <div className={CONTAINER_BASE_CLASS} aria-busy="true" style={EMPTY_CONTAINER_STYLE} />
+            <PdfCanvasHost
+              pdfDocument={pdfDocument}
+              renderTextLayer={renderTextLayer}
+              renderAnnotationLayer={renderAnnotationLayer}
+              defaultZoomMode={defaultZoomMode}
+              className={CONTAINER_BASE_CLASS}
+              onViewerReady={handleViewerReady}
+              onScroll={onScroll}
+              enablePinchZoom={enablePinchZoom}
+              enableMousePan={enableMousePan}
+              viewerOptions={viewerOptions}
+            />
+            {highlight ? (
+              <HighlightOverlay
+                pdfViewer={pdfViewer}
+                page={highlight.page}
+                bbox={highlight.bbox}
+                fading={highlight.fading}
+                fadeDurationMs={highlight.fadeDurationMs}
+                renderHighlight={renderHighlight}
+              />
+            ) : null}
           </div>
           {children !== undefined ? (
             <div className="pdfv-footer-slot" style={FOOTER_SLOT_STYLE}>
@@ -340,44 +419,8 @@ function PdfViewerSession({
         </div>
       </PdfProvider>
     );
-  }
-
-  return (
-    <PdfProvider value={store}>
-      <div className={rootClassName} style={ROOT_STYLE}>
-        <div className="pdfv-canvas-slot" style={CANVAS_SLOT_STYLE}>
-          <PdfCanvasHost
-            pdfDocument={pdfDocument}
-            renderTextLayer={renderTextLayer}
-            renderAnnotationLayer={renderAnnotationLayer}
-            defaultZoomMode={defaultZoomMode}
-            className={CONTAINER_BASE_CLASS}
-            onViewerReady={handleViewerReady}
-            onScroll={onScroll}
-            enablePinchZoom={enablePinchZoom}
-            enableMousePan={enableMousePan}
-            viewerOptions={viewerOptions}
-          />
-          {highlight ? (
-            <HighlightOverlay
-              pdfViewer={pdfViewer}
-              page={highlight.page}
-              bbox={highlight.bbox}
-              fading={highlight.fading}
-              fadeDurationMs={highlight.fadeDurationMs}
-              renderHighlight={renderHighlight}
-            />
-          ) : null}
-        </div>
-        {children !== undefined ? (
-          <div className="pdfv-footer-slot" style={FOOTER_SLOT_STYLE}>
-            {children}
-          </div>
-        ) : null}
-      </div>
-    </PdfProvider>
-  );
-}
+  },
+);
 
 function scrollToRegionImpl(
   viewer: PDFViewer,
@@ -386,6 +429,7 @@ function scrollToRegionImpl(
   topOffset: number,
   fadeDurationMs: number,
   setHighlight: (h: HighlightState | null) => void,
+  isCurrent: () => boolean,
 ): void {
   const pdfDoc = viewer.pdfDocument;
   if (!pdfDoc) {
@@ -393,6 +437,9 @@ function scrollToRegionImpl(
   }
   pdfDoc.getPage(page).then(
     (pdfPage) => {
+      if (!isCurrent()) {
+        return;
+      }
       // Precise path uses live DOM; fall back to pdf.js when the page view
       // isn't ready yet.
       const scrolled = scrollBboxToOffset(viewer, page, bbox, topOffset);

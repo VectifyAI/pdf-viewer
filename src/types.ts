@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import type { ReactNode } from "react";
 import type { NamedZoomMode } from "./context/pdf-store";
 
 /**
@@ -141,9 +141,6 @@ export interface PdfViewerProps {
    * `.cause`.
    */
   onLoadError?: (error: Error) => void;
-
-  /** React 19 ref-as-prop, forwards to {@link PdfViewerHandle}. */
-  ref?: Ref<PdfViewerHandle>;
 
   /**
    * Initial pdf.js zoom mode applied on first paint. Default `"auto"` matches
