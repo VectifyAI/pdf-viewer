@@ -2,6 +2,78 @@ import type { ReactNode, Ref } from "react";
 import type { NamedZoomMode } from "./context/pdf-store";
 
 /**
+ * Options forwarded to pdf.js's `getDocument(...)`. Set once when the
+ * document loads. Changing after mount is a no-op until `url` changes,
+ * which triggers a full session remount and reloads with the new options.
+ *
+ * Common uses:
+ * - CJK / non-Latin PDFs: set `cMapUrl` + `cMapPacked: true` so embedded
+ *   Adobe CMap fonts resolve. Pair with `standardFontDataUrl` for PDFs
+ *   that reference unembedded standard fonts.
+ * - Authenticated endpoints: `httpHeaders` carries `Authorization` /
+ *   custom headers; `withCredentials: true` opts into cookies for
+ *   same-site CORS requests.
+ * - Encrypted PDFs: `password` decrypts on first read. Pass `undefined`
+ *   to let pdf.js surface a `PasswordException` on `onLoadError`.
+ */
+export interface PdfDocumentOptions {
+  /** Base URL where Adobe CMaps live. Include the trailing slash. */
+  cMapUrl?: string;
+  /** Default `true`. Set `false` only when serving unpacked CMaps. */
+  cMapPacked?: boolean;
+  /** Base URL where the standard font data lives. Include the trailing slash. */
+  standardFontDataUrl?: string;
+  /** Extra HTTP headers attached to the document fetch. */
+  httpHeaders?: Record<string, string>;
+  /** Send cookies on cross-origin fetches. Default `false`. */
+  withCredentials?: boolean;
+  /** Decryption password for encrypted PDFs. */
+  password?: string;
+}
+
+/**
+ * Options forwarded to `new PDFViewer(...)`. Read once at viewer
+ * construction — toggling values after mount is a no-op until the
+ * document remounts via a `url` change.
+ *
+ * Common uses:
+ * - `pageColors`: dark-mode rendering driven by pdf.js itself (no CSS
+ *   filter hacks). Background and foreground must both be set.
+ * - `removePageBorders`: drop the default 9px page border + 40px scrollbar
+ *   reserve so named zoom modes render pages flush to the container.
+ * - `maxCanvasPixels` / `maxCanvasDim`: clamp canvas memory on
+ *   resource-constrained devices (very tall scans, mobile).
+ */
+export interface PdfViewerOptions {
+  /**
+   * Native dark-mode-ish rendering. pdf.js inverts/maps the page's existing
+   * colors against this pair when rasterising, so text stays sharp (unlike
+   * `filter: invert`).
+   */
+  pageColors?: { background: string; foreground: string };
+  /**
+   * Drop pdf.js's 40px `SCROLLBAR_PADDING` reserve + 9px page border so
+   * `"page-width"` / `"page-fit"` / `"auto"` zoom modes render pages flush
+   * to the container's content edges. Default `false`.
+   */
+  removePageBorders?: boolean;
+  /**
+   * Hard ceiling on the canvas pixel count (width × height) for a single
+   * page. pdf.js downscales above this. Default is `2^24` (≈16 MP) in
+   * pdf.js 5.x.
+   */
+  maxCanvasPixels?: number;
+  /** Hard ceiling on either dimension of the canvas in pixels. */
+  maxCanvasDim?: number;
+  /**
+   * Detect URLs inside the rendered text and make them clickable. Default
+   * `true`. Disable for security-sensitive contexts where consumer-supplied
+   * PDFs shouldn't be able to surface link targets.
+   */
+  enableAutoLinking?: boolean;
+}
+
+/**
  * Normalized bounding box for block-level highlights.
  *
  * - Integer components in `[0, 1000]`.
@@ -120,6 +192,20 @@ export interface PdfViewerProps {
    * scrolls. At `scale <= 1` the listener is fully inert. Default `true`.
    */
   enableMousePan?: boolean;
+
+  /**
+   * Options forwarded to pdf.js's `getDocument(...)`. See
+   * {@link PdfDocumentOptions}. Set once per load — to apply a change,
+   * also bump the `url` (e.g. with a cache-busting query) so the session
+   * remounts.
+   */
+  documentOptions?: PdfDocumentOptions;
+
+  /**
+   * Options forwarded to `new PDFViewer(...)`. See {@link PdfViewerOptions}.
+   * Read once at construction — toggling after mount is a no-op.
+   */
+  viewerOptions?: PdfViewerOptions;
 
   /**
    * Replace the default `.pdfv-highlight` div. The returned node is portalled

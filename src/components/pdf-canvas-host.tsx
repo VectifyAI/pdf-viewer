@@ -4,7 +4,7 @@ import { type CSSProperties, useRef } from "react";
 
 import type { NamedZoomMode } from "../context/pdf-store";
 import { useMountEffect } from "../hooks/use-mount-effect";
-import type { PdfViewerProps } from "../types";
+import type { PdfViewerOptions, PdfViewerProps } from "../types";
 
 // `drawingDelay` defers the canvas re-render until the gesture settles —
 // CSS transform handles interim frames. 400 ms matches pdf.js's own viewer.
@@ -56,6 +56,10 @@ interface PdfCanvasHostProps {
    * selection and the default cursor are preserved. Default `true`.
    */
   enableMousePan?: boolean;
+  /**
+   * Forwarded verbatim to `new PDFViewer({ ... })`. Read once at construction.
+   */
+  viewerOptions?: PdfViewerOptions;
 }
 
 /**
@@ -73,6 +77,7 @@ export function PdfCanvasHost({
   onScroll,
   enablePinchZoom = true,
   enableMousePan = true,
+  viewerOptions,
 }: PdfCanvasHostProps) {
   const enablePinchZoomRef = useRef(enablePinchZoom);
   enablePinchZoomRef.current = enablePinchZoom;
@@ -103,6 +108,10 @@ export function PdfCanvasHost({
       linkService,
       textLayerMode: renderTextLayer ? TextLayerMode.ENABLE : TextLayerMode.DISABLE,
       annotationMode: renderAnnotationLayer ? AnnotationMode.ENABLE_FORMS : AnnotationMode.DISABLE,
+      // PdfViewerOptions is forwarded as-is. pdf.js reads each field via
+      // `??` / `||` defaults, so `undefined` keys are inert — no need to
+      // pre-filter. Read once at construction.
+      ...viewerOptions,
     });
     linkService.setViewer(pdfViewer);
 

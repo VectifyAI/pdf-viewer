@@ -17,6 +17,45 @@ export type ZoomMode = "auto" | "page-width" | "page-fit" | "page-actual" | "cus
 export type NamedZoomMode = Exclude<ZoomMode, "custom">;
 
 /**
+ * How pages are laid out vertically. Maps to pdf.js's `ScrollMode` numeric
+ * enum — string values stay in the public API for readability.
+ */
+export type ScrollMode = "vertical" | "horizontal" | "wrapped" | "page";
+
+/**
+ * Page-spread layout. Maps to pdf.js's `SpreadMode` numeric enum.
+ *
+ * - `"none"` — one page at a time.
+ * - `"odd"` — pages 1, 2-3, 4-5, … (cover-on-right convention).
+ * - `"even"` — pages 1-2, 3-4, … (cover-on-left convention).
+ */
+export type SpreadMode = "none" | "odd" | "even";
+
+/**
+ * Bytes downloaded against total. `total` is `0` when the server doesn't
+ * send a `Content-Length` header; treat it as "unknown" in that case.
+ */
+export interface LoadProgress {
+  loaded: number;
+  total: number;
+}
+
+const SCROLL_MODE_INT: Record<ScrollMode, number> = {
+  vertical: 0,
+  horizontal: 1,
+  wrapped: 2,
+  page: 3,
+};
+const SCROLL_MODE_STR: Record<number, ScrollMode> = {
+  0: "vertical",
+  1: "horizontal",
+  2: "wrapped",
+  3: "page",
+};
+const SPREAD_MODE_INT: Record<SpreadMode, number> = { none: 0, odd: 1, even: 2 };
+const SPREAD_MODE_STR: Record<number, SpreadMode> = { 0: "none", 1: "odd", 2: "even" };
+
+/**
  * Snapshot of pdf.js's view state plus the document loading flag. The store
  * mirrors pdf.js via the event bus (see `attachViewer`); pdf.js remains the
  * authoritative source.
@@ -31,7 +70,11 @@ export interface PdfStoreState {
   /** How the current {@link zoom} value was produced. See {@link ZoomMode}. */
   zoomMode: ZoomMode;
   rotation: 0 | 90 | 180 | 270;
+  scrollMode: ScrollMode;
+  spreadMode: SpreadMode;
   isLoading: boolean;
+  /** `null` before the first progress event fires (or with `data:` URLs). */
+  loadProgress: LoadProgress | null;
 }
 
 /**
@@ -51,12 +94,15 @@ export interface PdfStore {
    */
   setZoomMode: (mode: NamedZoomMode) => void;
   setRotation: (rotation: 0 | 90 | 180 | 270) => void;
+  setScrollMode: (mode: ScrollMode) => void;
+  setSpreadMode: (mode: SpreadMode) => void;
 }
 
 export interface InternalPdfStoreApi {
   attachViewer: (viewer: PDFViewer) => void;
   detachViewer: () => void;
   setIsLoading: (isLoading: boolean) => void;
+  setLoadProgress: (progress: LoadProgress | null) => void;
 }
 
 /** Exposed as the server snapshot for `useSyncExternalStore`'s third arg. */
@@ -68,7 +114,10 @@ export const INITIAL_STATE: PdfStoreState = {
   // `pagesinit` seeds `currentScaleValue = "auto"` (see `pdf-canvas-host`).
   zoomMode: "auto",
   rotation: 0,
+  scrollMode: "vertical",
+  spreadMode: "none",
   isLoading: true,
+  loadProgress: null,
 };
 
 interface ScaleChangingEvent {
@@ -87,6 +136,9 @@ interface RotationChangingEvent {
 interface PageChangingEvent {
   pageNumber?: number;
 }
+interface ModeChangingEvent {
+  mode?: number;
+}
 
 /** One store per `<PdfViewer />` mount; never shared across instances. */
 export function createPdfStore(): PdfStore & InternalPdfStoreApi {
@@ -97,9 +149,26 @@ export function createPdfStore(): PdfStore & InternalPdfStoreApi {
 
   function setState(patch: Partial<PdfStoreState>): void {
     // pdf.js sometimes re-emits identical values; shallow-compare to suppress
-    // no-op rerenders.
+    // no-op rerenders. `loadProgress` carries a fresh object reference each
+    // tick, so a special-case deep-compare keeps progress streams cheap.
     let changed = false;
     for (const key of Object.keys(patch) as (keyof PdfStoreState)[]) {
+      if (key === "loadProgress") {
+        const prev = state.loadProgress;
+        const next = patch.loadProgress as LoadProgress | null | undefined;
+        if (prev === next) continue;
+        if (
+          prev !== null &&
+          next !== null &&
+          next !== undefined &&
+          prev.loaded === next.loaded &&
+          prev.total === next.total
+        ) {
+          continue;
+        }
+        changed = true;
+        break;
+      }
       if (patch[key] !== state[key]) {
         changed = true;
         break;
@@ -114,13 +183,15 @@ export function createPdfStore(): PdfStore & InternalPdfStoreApi {
     }
   }
 
-  function readViewerSnapshot(v: PDFViewer): Omit<PdfStoreState, "isLoading"> {
+  function readViewerSnapshot(v: PDFViewer): Omit<PdfStoreState, "isLoading" | "loadProgress"> {
     return {
       currentPage: v.currentPageNumber || 0,
       totalPages: v.pagesCount || 0,
       zoom: v.currentScale || 1,
       zoomMode: inferZoomMode(v.currentScaleValue),
       rotation: normalizeRotation(v.pagesRotation),
+      scrollMode: SCROLL_MODE_STR[v.scrollMode] ?? "vertical",
+      spreadMode: SPREAD_MODE_STR[v.spreadMode] ?? "none",
     };
   }
 
@@ -177,6 +248,18 @@ export function createPdfStore(): PdfStore & InternalPdfStoreApi {
       }
       viewer.pagesRotation = rotation;
     },
+    setScrollMode(mode) {
+      if (!viewer) return;
+      const int = SCROLL_MODE_INT[mode];
+      if (int === undefined) return;
+      viewer.scrollMode = int;
+    },
+    setSpreadMode(mode) {
+      if (!viewer) return;
+      const int = SPREAD_MODE_INT[mode];
+      if (int === undefined) return;
+      viewer.spreadMode = int;
+    },
     attachViewer(v) {
       // Defensive: session always detaches first, but a remount race could
       // attach twice.
@@ -212,16 +295,28 @@ export function createPdfStore(): PdfStore & InternalPdfStoreApi {
           setState({ rotation: normalizeRotation(evt.pagesRotation) });
         }
       };
+      const handleScrollMode = (evt: ModeChangingEvent) => {
+        const m = typeof evt?.mode === "number" ? SCROLL_MODE_STR[evt.mode] : undefined;
+        if (m) setState({ scrollMode: m });
+      };
+      const handleSpreadMode = (evt: ModeChangingEvent) => {
+        const m = typeof evt?.mode === "number" ? SPREAD_MODE_STR[evt.mode] : undefined;
+        if (m) setState({ spreadMode: m });
+      };
       eventBus.on("pagechanging", handlePage);
       eventBus.on("pagesloaded", handlePagesLoaded);
       eventBus.on("scalechanging", handleScale);
       eventBus.on("rotationchanging", handleRotation);
+      eventBus.on("scrollmodechanged", handleScrollMode);
+      eventBus.on("spreadmodechanged", handleSpreadMode);
 
       detachListeners = () => {
         eventBus.off("pagechanging", handlePage);
         eventBus.off("pagesloaded", handlePagesLoaded);
         eventBus.off("scalechanging", handleScale);
         eventBus.off("rotationchanging", handleRotation);
+        eventBus.off("scrollmodechanged", handleScrollMode);
+        eventBus.off("spreadmodechanged", handleSpreadMode);
       };
     },
     detachViewer() {
@@ -230,11 +325,23 @@ export function createPdfStore(): PdfStore & InternalPdfStoreApi {
         detachListeners = null;
       }
       viewer = null;
-      // `isLoading` is owned by the document effect, not the viewer.
-      setState({ currentPage: 0, totalPages: 0, zoom: 1, zoomMode: "auto", rotation: 0 });
+      // `isLoading` and `loadProgress` are owned by the document effect,
+      // not the viewer.
+      setState({
+        currentPage: 0,
+        totalPages: 0,
+        zoom: 1,
+        zoomMode: "auto",
+        rotation: 0,
+        scrollMode: "vertical",
+        spreadMode: "none",
+      });
     },
     setIsLoading(isLoading) {
       setState({ isLoading });
+    },
+    setLoadProgress(progress) {
+      setState({ loadProgress: progress });
     },
   };
 }

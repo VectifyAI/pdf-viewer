@@ -135,6 +135,8 @@ function PdfViewerSession({
   highlightResetZoom,
   enablePinchZoom,
   enableMousePan,
+  documentOptions,
+  viewerOptions,
   renderHighlight,
   onLoadSuccess,
   onLoadError,
@@ -188,7 +190,22 @@ function PdfViewerSession({
     checkPdfjsVersion();
 
     let cancelled = false;
-    const loadingTask = getDocument(url);
+    // `documentOptions` is captured at mount; changing it later won't
+    // restart the load (documented contract). Url changes already remount
+    // via PdfViewer's `key`, which threads the new options through.
+    const loadingTask = getDocument({ url, ...documentOptions });
+    // pdf.js types `onProgress` as `Function`; assign through `unknown` so
+    // we can use the concrete `{ loaded, total }` shape it actually fires.
+    (
+      loadingTask as unknown as {
+        onProgress: (data: { loaded: number; total: number }) => void;
+      }
+    ).onProgress = (data) => {
+      if (cancelled) return;
+      const loaded = typeof data?.loaded === "number" ? data.loaded : 0;
+      const total = typeof data?.total === "number" ? data.total : 0;
+      store.setLoadProgress({ loaded, total });
+    };
 
     loadingTask.promise.then(
       (doc) => {
@@ -211,6 +228,7 @@ function PdfViewerSession({
     return () => {
       cancelled = true;
       loadingTask.destroy().catch(() => {});
+      store.setLoadProgress(null);
     };
   });
 
@@ -338,6 +356,7 @@ function PdfViewerSession({
             onScroll={onScroll}
             enablePinchZoom={enablePinchZoom}
             enableMousePan={enableMousePan}
+            viewerOptions={viewerOptions}
           />
           {highlight ? (
             <HighlightOverlay
