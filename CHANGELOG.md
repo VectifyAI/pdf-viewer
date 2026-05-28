@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.0](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.3.1...pdf-viewer-v0.4.0) (2026-05-28)
+
+
+### Features
+
+* **viewer:** grouped document/viewer options + layout/progress hooks ([895ca0f](https://github.com/VectifyAI/pdf-viewer/commit/895ca0fd40613c15a585be9dedee57cf5682123a))
+
+
+### Bug Fixes
+
+* **errors:** classify PasswordException + sync README hooks/handle docs ([917ee76](https://github.com/VectifyAI/pdf-viewer/commit/917ee76159fa29e716f4c4bdf34e7aabc00d8d34))
+* **viewer:** plug pdf.js abortSignal + multiple lifecycle/race holes ([3022661](https://github.com/VectifyAI/pdf-viewer/commit/30226618ed1c337cf854316023cd8a1f7329c72c))
+* **viewer:** React 18 ref compat, scrollToRegion race guard, isLoading reset ([38545fc](https://github.com/VectifyAI/pdf-viewer/commit/38545fca953ac4666a99e2429c29fa3f1b3280ca))
+
 ## [0.3.1](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.3.0...pdf-viewer-v0.3.1) (2026-05-27)
 
 
