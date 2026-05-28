@@ -152,7 +152,7 @@ import type {
 | `onScroll`                 | `(offset: number) => void`                    | —       | Native `scrollTop`. Fires at native rate — keep the handler cheap.          |
 | `onLoadSuccess`            | `(numPages: number) => void`                  | —       | Fired once the document has loaded.                                         |
 | `onLoadError`              | `(error: Error) => void`                      | —       | See [Error classification](#error-classification).                          |
-| `ref`                      | `Ref<PdfViewerHandle>`                        | —       | React 19 ref-as-prop; forwards to the imperative handle.                    |
+| `ref`                      | `Ref<PdfViewerHandle>`                        | —       | Imperative handle ref (forwardRef). Compatible with React 18 and 19.        |
 | `highlightAutoFadeMs`      | `number`                                      | —       | Default for `ScrollToRegionOptions.autoFadeAfterMs`.                        |
 | `highlightFadeDurationMs`  | `number`                                      | `1000`  | Default for `ScrollToRegionOptions.fadeDurationMs`.                         |
 | `highlightTopOffset`       | `number`                                      | `0`     | Default for `ScrollToRegionOptions.topOffset`. Wins over the ratio variant. |
@@ -177,6 +177,7 @@ interface PdfViewerHandle {
   clearHighlight: () => void;
   setRotation: (rotation: 0 | 90 | 180 | 270) => void;
   setZoom: (scale: number) => void;
+  setZoomMode: (mode: "auto" | "page-width" | "page-fit" | "page-actual") => void;
 }
 ```
 
@@ -187,6 +188,7 @@ All methods are safe before the document loads:
 - `scrollToRegion` is a no-op before load; `clearHighlight` is always safe.
 - `setRotation` only accepts multiples of 90.
 - `setZoom` is clamped by pdf.js.
+- `setZoomMode` switches to a pdf.js named zoom mode so pages reflow against the container.
 
 ### Hooks
 
@@ -194,11 +196,13 @@ All hooks throw synchronously when called outside a `<PdfViewer />` subtree.
 
 ```ts
 import {
-  usePdfPage,      // { currentPage, totalPages, setPage }
-  usePdfZoom,      // { zoom, setZoom }
-  usePdfRotation,  // { rotation, setRotation }
-  usePdfDocument,  // { isLoading }
-  usePdfContext,   // aggregate of all of the above
+  usePdfPage,          // { currentPage, totalPages, setPage }
+  usePdfZoom,          // { zoom, zoomMode, setZoom, setZoomMode }
+  usePdfRotation,      // { rotation, setRotation }
+  usePdfLayout,        // { scrollMode, spreadMode, setScrollMode, setSpreadMode }
+  usePdfDocument,      // { isLoading }
+  usePdfLoadProgress,  // LoadProgress | null
+  usePdfContext,       // aggregate of all of the above
 } from "@pageindex/pdf-viewer";
 ```
 
@@ -208,14 +212,21 @@ change — prefer the granular hooks when you only read part of the state.
 
 ```ts
 interface PdfContextValue {
-  currentPage: number;            // 1-based, 0 before load
-  totalPages:  number;            // 0 before load
-  zoom:        number;            // 1 = 100%
-  rotation:    0 | 90 | 180 | 270;
-  isLoading:   boolean;
-  setPage:     (page: number) => void;
-  setZoom:     (zoom: number) => void;
-  setRotation: (rotation: 0 | 90 | 180 | 270) => void;
+  currentPage:  number;                                       // 1-based, 0 before load
+  totalPages:   number;                                       // 0 before load
+  zoom:         number;                                       // 1 = 100%
+  zoomMode:     "auto" | "page-width" | "page-fit" | "page-actual" | "custom";
+  rotation:     0 | 90 | 180 | 270;
+  scrollMode:   "vertical" | "horizontal" | "wrapped" | "page";
+  spreadMode:   "none" | "odd" | "even";
+  isLoading:    boolean;
+  loadProgress: { loaded: number; total: number } | null;     // null before first onProgress
+  setPage:       (page: number) => void;
+  setZoom:       (zoom: number) => void;
+  setZoomMode:   (mode: "auto" | "page-width" | "page-fit" | "page-actual") => void;
+  setRotation:   (rotation: 0 | 90 | 180 | 270) => void;
+  setScrollMode: (mode: "vertical" | "horizontal" | "wrapped" | "page") => void;
+  setSpreadMode: (mode: "none" | "odd" | "even") => void;
 }
 ```
 

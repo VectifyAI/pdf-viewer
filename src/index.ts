@@ -17,6 +17,7 @@ export {
   PdfCorsError,
   PdfDecodeError,
   PdfDownloadError,
+  PdfPasswordError,
 } from "./lib/errors";
 export {
   checkPdfjsVersion,

@@ -5,6 +5,7 @@ import {
   PdfCorsError,
   PdfDecodeError,
   PdfDownloadError,
+  PdfPasswordError,
 } from "../src/lib/errors";
 
 const URL = "/sample.pdf";
@@ -86,6 +87,20 @@ describe("classifyPdfError", () => {
 
     const cors = new PdfCorsError("CORS boom", { url: URL });
     expect(classifyPdfError(cors, URL)).toBe(cors);
+
+    const password = new PdfPasswordError("Password boom", { url: URL });
+    expect(classifyPdfError(password, URL)).toBe(password);
+  });
+
+  it("maps PasswordException to PdfPasswordError", () => {
+    class PasswordException extends Error {
+      override name = "PasswordException";
+    }
+    const raw = new PasswordException("No password given");
+    const classified = classifyPdfError(raw, URL);
+    expect(classified).toBeInstanceOf(PdfPasswordError);
+    expect((classified as PdfPasswordError).url).toBe(URL);
+    expect((classified as PdfPasswordError).cause).toBe(raw);
   });
 
   it("maps MissingPDFException to PdfDownloadError with retained cause", () => {

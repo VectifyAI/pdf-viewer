@@ -52,6 +52,24 @@ export class PdfDecodeError extends Error {
 }
 
 /**
+ * Encrypted PDF where decryption failed (wrong / missing password). Branch
+ * on this to prompt the user for a password rather than retrying the fetch.
+ */
+export class PdfPasswordError extends Error {
+  override readonly name = "PdfPasswordError";
+  readonly url: string | undefined;
+
+  constructor(message: string, options: PdfLoadErrorOptions = {}) {
+    super(message, options.cause !== undefined ? { cause: options.cause } : undefined);
+    this.url = options.url;
+  }
+
+  toJSON(): { name: string; message: string; url: string | undefined } {
+    return { name: this.name, message: this.message, url: this.url };
+  }
+}
+
+/**
  * Browser blocked the fetch on CORS grounds. pdf.js surfaces this as a bare
  * `TypeError`; the dedicated subclass lets consumers tell "needs a proxy"
  * apart from "transient network blip" without inspecting `cause.message`.
@@ -75,17 +93,19 @@ export class PdfCorsError extends Error {
  * First match wins:
  *
  *   1. Already classified — pass through.
- *   2. `MissingPDFException` / `UnexpectedResponseException` → Download.
- *   3. `InvalidPDFException` / `FormatError` / `UnknownErrorException` → Decode.
- *   4. `TypeError` with CORS-shaped message → Cors.
- *   5. `TypeError` or network-keyword message → Download.
- *   6. Other `Error` or non-Error → Download with `cause`.
+ *   2. `PasswordException` → Password.
+ *   3. `MissingPDFException` / `UnexpectedResponseException` → Download.
+ *   4. `InvalidPDFException` / `FormatError` / `UnknownErrorException` → Decode.
+ *   5. `TypeError` with CORS-shaped message → Cors.
+ *   6. `TypeError` or network-keyword message → Download.
+ *   7. Other `Error` or non-Error → Download with `cause`.
  */
 export function classifyPdfError(rawError: unknown, url: string): Error {
   if (
     rawError instanceof PdfDownloadError ||
     rawError instanceof PdfDecodeError ||
-    rawError instanceof PdfCorsError
+    rawError instanceof PdfCorsError ||
+    rawError instanceof PdfPasswordError
   ) {
     return rawError;
   }
@@ -93,6 +113,13 @@ export function classifyPdfError(rawError: unknown, url: string): Error {
   if (rawError instanceof Error) {
     const name = rawError.name ?? "";
     const message = rawError.message ?? "";
+
+    if (name === "PasswordException") {
+      return new PdfPasswordError(message || "Password required to decrypt PDF", {
+        url,
+        cause: rawError,
+      });
+    }
 
     if (name === "MissingPDFException" || name === "UnexpectedResponseException") {
       const status = readNumericStatus(rawError);
