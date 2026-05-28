@@ -43,7 +43,9 @@ function ProgressBar() {
         <strong>Loading PDF…</strong>
         <span>
           {(progress.loaded / 1024).toFixed(1)} KB
-          {knownTotal ? ` / ${(progress.total / 1024).toFixed(1)} KB (${pct}%)` : " / unknown total"}
+          {knownTotal
+            ? ` / ${(progress.total / 1024).toFixed(1)} KB (${pct}%)`
+            : " / unknown total"}
         </span>
       </div>
       <div
