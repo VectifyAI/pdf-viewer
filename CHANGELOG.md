@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.4.0...pdf-viewer-v0.4.1) (2026-06-11)
+
+
+### Bug Fixes
+
+* disable annotation editor to stop document-level drag listener crash ([9644f7c](https://github.com/VectifyAI/pdf-viewer/commit/9644f7c28434da3a6a302ffd19c1c6ab3ac030ac))
+
 ## [0.4.0](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.3.1...pdf-viewer-v0.4.0) (2026-05-28)
 
 
