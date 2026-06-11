@@ -1,4 +1,4 @@
-import { AnnotationMode, type PDFDocumentProxy } from "pdfjs-dist";
+import { AnnotationEditorType, AnnotationMode, type PDFDocumentProxy } from "pdfjs-dist";
 import { EventBus, PDFLinkService, PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
 import { type CSSProperties, useRef } from "react";
 
@@ -118,6 +118,13 @@ export function PdfCanvasHost({
       abortSignal: lifecycleController.signal,
       textLayerMode: renderTextLayer ? TextLayerMode.ENABLE : TextLayerMode.DISABLE,
       annotationMode: renderAnnotationLayer ? AnnotationMode.ENABLE_FORMS : AnnotationMode.DISABLE,
+      // Must be DISABLE, not the default NONE: any other mode makes pdf.js
+      // create an AnnotationEditorUIManager, which registers document-level
+      // dragover/drop listeners that crash on any file drag while the viewer
+      // is mounted ("TypeError: this.#editorTypes is not iterable" — the
+      // field stays null until an editing mode is entered, which this
+      // read-only viewer never does).
+      annotationEditorMode: AnnotationEditorType.DISABLE,
       // PdfViewerOptions is forwarded as-is. pdf.js reads each field via
       // `??` / `||` defaults, so `undefined` keys are inert — no need to
       // pre-filter. Read once at construction.
