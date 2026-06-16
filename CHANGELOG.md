@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.2](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.4.1...pdf-viewer-v0.4.2) (2026-06-16)
+
+
+### Bug Fixes
+
+* re-export pdfjs-dist legacy build for browser compatibility ([c4091b1](https://github.com/VectifyAI/pdf-viewer/commit/c4091b161feb08b7a4a103a3642f6761dbf37a61))
+
 ## [0.4.1](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.4.0...pdf-viewer-v0.4.1) (2026-06-11)
 
 
