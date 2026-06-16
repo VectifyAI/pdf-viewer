@@ -23,7 +23,7 @@ const { viewerInstances } = vi.hoisted(() => {
   };
 });
 
-vi.mock("pdfjs-dist", () => {
+vi.mock("../src/lib/pdfjs", () => {
   return {
     getDocument: vi.fn(() => ({
       promise: Promise.resolve({
@@ -39,7 +39,7 @@ vi.mock("pdfjs-dist", () => {
   };
 });
 
-vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
+vi.mock("../src/lib/pdfjs-viewer", () => {
   class FakeEventBus {
     private map = new Map<string, Set<(evt: unknown) => void>>();
     on(name: string, fn: (evt: unknown) => void) {

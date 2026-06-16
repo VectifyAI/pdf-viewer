@@ -1,5 +1,5 @@
-import { GlobalWorkerOptions } from "pdfjs-dist";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { GlobalWorkerOptions } from "../src/lib/pdfjs";
 
 import { _resetPdfWorkerForTests, configurePdfWorker } from "../src/lib/worker";
 

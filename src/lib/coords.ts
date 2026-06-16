@@ -1,6 +1,6 @@
-import type { PageViewport, PDFPageProxy } from "pdfjs-dist";
 import type { BBox } from "../types";
 import { isDevEnv } from "./is-dev-env";
+import type { PageViewport, PDFPageProxy } from "./pdfjs";
 
 /**
  * Centralized viewport ↔ PDF user-space conversions for highlights.

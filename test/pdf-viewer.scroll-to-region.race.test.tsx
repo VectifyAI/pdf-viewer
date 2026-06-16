@@ -19,7 +19,7 @@ const { viewerInstances, pending } = vi.hoisted(() => ({
   pending: new Map<number, PendingPage>(),
 }));
 
-vi.mock("pdfjs-dist", () => ({
+vi.mock("../src/lib/pdfjs", () => ({
   getDocument: vi.fn(() => ({
     promise: Promise.resolve({
       numPages: 5,
@@ -39,7 +39,7 @@ vi.mock("pdfjs-dist", () => ({
   version: "5.7.284",
 }));
 
-vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
+vi.mock("../src/lib/pdfjs-viewer", () => {
   class FakeEventBus {
     private map = new Map<string, Set<(evt: unknown) => void>>();
     on(name: string, fn: (evt: unknown) => void) {

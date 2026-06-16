@@ -26,7 +26,7 @@ const { viewerInstances } = vi.hoisted(() => ({
   viewerInstances: [] as FakePDFViewerLike[],
 }));
 
-vi.mock("pdfjs-dist", () => ({
+vi.mock("../src/lib/pdfjs", () => ({
   getDocument: vi.fn(() => ({
     promise: Promise.resolve({
       numPages: 3,
@@ -40,7 +40,7 @@ vi.mock("pdfjs-dist", () => ({
   version: "5.7.284",
 }));
 
-vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
+vi.mock("../src/lib/pdfjs-viewer", () => {
   class FakeEventBus {
     dispatch = vi.fn();
     on = vi.fn();

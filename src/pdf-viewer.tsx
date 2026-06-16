@@ -1,5 +1,3 @@
-import { getDocument, type PDFDocumentProxy } from "pdfjs-dist";
-import type { PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
 import {
   type CSSProperties,
   forwardRef,
@@ -8,7 +6,6 @@ import {
   useRef,
   useState,
 } from "react";
-
 import { HighlightOverlay } from "./components/highlight-overlay";
 import { PdfCanvasHost } from "./components/pdf-canvas-host";
 import { PdfProvider } from "./context/pdf-context";
@@ -18,6 +15,8 @@ import { useMountEffect } from "./hooks/use-mount-effect";
 import { assertBBox, bboxToPdfDestArray, bboxToViewportRect } from "./lib/coords";
 import { classifyPdfError } from "./lib/errors";
 import { isDevEnv } from "./lib/is-dev-env";
+import { getDocument, type PDFDocumentProxy } from "./lib/pdfjs";
+import type { PDFViewer } from "./lib/pdfjs-viewer";
 import { checkPdfjsVersion } from "./lib/version";
 import type { BBox, PdfViewerHandle, PdfViewerProps, ScrollToRegionOptions } from "./types";
 
@@ -479,7 +478,7 @@ function scrollBboxToOffset(
   topOffset: number,
 ): boolean {
   const pageView = viewer.getPageView(page - 1) as
-    | { div?: HTMLElement; viewport?: import("pdfjs-dist").PageViewport }
+    | { div?: HTMLElement; viewport?: import("./lib/pdfjs").PageViewport }
     | undefined;
   const pageDiv = pageView?.div;
   const pageViewport = pageView?.viewport;

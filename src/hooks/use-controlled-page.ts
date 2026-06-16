@@ -1,5 +1,5 @@
-import type { PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
 import { useCallback, useRef } from "react";
+import type { PDFViewer } from "../lib/pdfjs-viewer";
 
 import { useExternalEffect } from "./use-external-effect";
 

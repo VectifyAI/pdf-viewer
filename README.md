@@ -93,7 +93,9 @@ export function Example() {
 
 pdf.js executes parsing in a Web Worker. The worker script
 (`pdf.worker.min.mjs`) is **not** bundled with this package — you serve it
-from your app and point `configurePdfWorker` at the URL.
+from your app and point `configurePdfWorker` at the URL. Copy it from
+`pdfjs-dist/legacy/build/` (not `build/`) so the worker matches the legacy
+main-thread build this package re-exports — see [Browser support](#browser-support).
 
 Recommended: a `postinstall` script that copies the worker (plus CMaps and
 standard fonts) into your app's static directory:
@@ -108,7 +110,7 @@ const pdfjsRoot = dirname(fileURLToPath(import.meta.resolve("pdfjs-dist/package.
 const dest = "public/static/pdfjs";
 
 mkdirSync(dest, { recursive: true });
-cpSync(join(pdfjsRoot, "build/pdf.worker.min.mjs"), join(dest, "pdf.worker.min.mjs"));
+cpSync(join(pdfjsRoot, "legacy/build/pdf.worker.min.mjs"), join(dest, "pdf.worker.min.mjs"));
 cpSync(join(pdfjsRoot, "cmaps"), join(dest, "cmaps"), { recursive: true });
 cpSync(join(pdfjsRoot, "standard_fonts"), join(dest, "standard_fonts"), { recursive: true });
 ```
@@ -124,6 +126,24 @@ configurePdfWorker("/static/pdfjs/pdf.worker.min.mjs");
 
 `configurePdfWorker` is idempotent for the same URL; a different URL re-points
 pdf.js to the new worker.
+
+## Browser support
+
+This package re-exports the **legacy** pdf.js build (`pdfjs-dist/legacy/...`),
+not the modern one. The modern build calls bleeding-edge JS APIs natively —
+e.g. `URL.parse` (Chrome 126+) and `Map.prototype.getOrInsertComputed` (no
+stable browser ships it yet) — and throws on browsers that lack them. The
+legacy build is Babel-transpiled and core-js-polyfilled, so it runs on the
+broad set of browsers pdf.js officially supports.
+
+Two consequences for consumers:
+
+- **Serve the legacy worker.** Copy `pdf.worker.min.mjs` from
+  `pdfjs-dist/legacy/build/` (the snippet above already does). A modern worker
+  paired with the legacy main thread can desync APIs across the message
+  boundary.
+- **Our own bundle targets ES2020.** The viewer's first-party code is
+  down-leveled to ES2020 syntax, so it never outpaces the legacy pdf.js floor.
 
 ## API Reference
 

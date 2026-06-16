@@ -20,7 +20,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // test drives the observer manually so the proportional-scaling math is
 // the unit under test.
 
-vi.mock("pdfjs-dist", () => ({
+vi.mock("../src/lib/pdfjs", () => ({
   getDocument: vi.fn(() => ({
     promise: Promise.resolve({
       numPages: 3,
@@ -52,7 +52,7 @@ interface FakePDFViewerLike {
   cleanup: ReturnType<typeof vi.fn>;
 }
 
-vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
+vi.mock("../src/lib/pdfjs-viewer", () => {
   class FakeEventBus {
     dispatch = vi.fn();
     on = vi.fn();

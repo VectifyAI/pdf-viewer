@@ -1,7 +1,7 @@
 import { render, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("pdfjs-dist", () => ({
+vi.mock("../src/lib/pdfjs", () => ({
   getDocument: vi.fn((url: string) => {
     const document = {
       numPages: 3,
@@ -21,7 +21,7 @@ vi.mock("pdfjs-dist", () => ({
 
 const constructorOptions: Array<Record<string, unknown>> = [];
 
-vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
+vi.mock("../src/lib/pdfjs-viewer", () => {
   class FakeEventBus {
     dispatch = vi.fn();
     on = vi.fn();
@@ -60,8 +60,8 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
   };
 });
 
-import { AnnotationEditorType } from "pdfjs-dist";
 import { PdfViewer } from "../src";
+import { AnnotationEditorType } from "../src/lib/pdfjs";
 
 describe("<PdfViewer /> annotation editor", () => {
   // Regression: pdf.js creates an AnnotationEditorUIManager for any mode

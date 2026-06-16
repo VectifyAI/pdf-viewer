@@ -1,10 +1,9 @@
-import type { PageViewport } from "pdfjs-dist";
-import type { PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
 import { type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
-
 import { useExternalEffect } from "../hooks/use-external-effect";
 import { bboxToViewportRect } from "../lib/coords";
+import type { PageViewport } from "../lib/pdfjs";
+import type { PDFViewer } from "../lib/pdfjs-viewer";
 import type { BBox, HighlightRenderInfo } from "../types";
 
 /**

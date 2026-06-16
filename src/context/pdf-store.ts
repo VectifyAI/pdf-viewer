@@ -1,4 +1,4 @@
-import type { PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
+import type { PDFViewer } from "../lib/pdfjs-viewer";
 
 /**
  * How the current `zoom` value was produced.

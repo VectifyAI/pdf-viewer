@@ -19,7 +19,7 @@ import {
 // their own version through the function's parameter to avoid having to swap
 // the module mock between cases.
 
-vi.mock("pdfjs-dist", () => ({
+vi.mock("../src/lib/pdfjs", () => ({
   getDocument: vi.fn(() => ({
     promise: Promise.resolve({
       numPages: 1,
@@ -33,7 +33,7 @@ vi.mock("pdfjs-dist", () => ({
   version: "5.7.284",
 }));
 
-vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
+vi.mock("../src/lib/pdfjs-viewer", () => {
   class FakeEventBus {
     on = vi.fn();
     off = vi.fn();

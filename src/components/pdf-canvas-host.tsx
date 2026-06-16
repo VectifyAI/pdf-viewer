@@ -1,9 +1,8 @@
-import { AnnotationEditorType, AnnotationMode, type PDFDocumentProxy } from "pdfjs-dist";
-import { EventBus, PDFLinkService, PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
 import { type CSSProperties, useRef } from "react";
-
 import type { NamedZoomMode } from "../context/pdf-store";
 import { useMountEffect } from "../hooks/use-mount-effect";
+import { AnnotationEditorType, AnnotationMode, type PDFDocumentProxy } from "../lib/pdfjs";
+import { EventBus, PDFLinkService, PDFViewer } from "../lib/pdfjs-viewer";
 import type { PdfViewerOptions, PdfViewerProps } from "../types";
 
 // `drawingDelay` defers the canvas re-render until the gesture settles —
@@ -360,7 +359,7 @@ interface CreateTouchManagerArgs {
 type TouchManagerCtor = new (args: CreateTouchManagerArgs) => TouchManagerLike;
 
 // pdf.js sets `globalThis.pdfjsLib` at load time; pulling `TouchManager`
-// off it avoids a static import that vitest's `vi.mock("pdfjs-dist")`
+// off it avoids a static import that vitest's `vi.mock("../lib/pdfjs")`
 // would otherwise force every test suite to stub.
 function createTouchManager(args: CreateTouchManagerArgs): TouchManagerLike | null {
   const lib = (globalThis as { pdfjsLib?: { TouchManager?: TouchManagerCtor } }).pdfjsLib;

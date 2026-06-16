@@ -1,4 +1,4 @@
-import { GlobalWorkerOptions } from "pdfjs-dist";
+import { GlobalWorkerOptions } from "./pdfjs";
 
 let configuredSrc: string | undefined;
 
@@ -7,7 +7,7 @@ let configuredSrc: string | undefined;
  * mounts. Idempotent for the same `src`; reassigns on a different `src`.
  *
  * The worker asset (`pdf.worker.min.mjs`) is NOT bundled — consumers copy it
- * from `pdfjs-dist/build/` to their public directory and pass the served URL.
+ * from `pdfjs-dist/legacy/build/` (legacy, to match ./pdfjs) and pass the URL.
  */
 export function configurePdfWorker(src: string): void {
   if (!src) {

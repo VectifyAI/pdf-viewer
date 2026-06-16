@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 // 1. `getDocument(url).promise` is awaited
 // 2. on success `onLoadSuccess(numPages)` is invoked
 // 3. the resolved document is handed to `pdfViewer.setDocument`
-vi.mock("pdfjs-dist", () => ({
+vi.mock("../src/lib/pdfjs", () => ({
   getDocument: vi.fn((url: string) => {
     const document = {
       numPages: 3,
@@ -24,7 +24,7 @@ vi.mock("pdfjs-dist", () => ({
   version: "5.7.284",
 }));
 
-vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
+vi.mock("../src/lib/pdfjs-viewer", () => {
   class FakeEventBus {
     dispatch = vi.fn();
     on = vi.fn();

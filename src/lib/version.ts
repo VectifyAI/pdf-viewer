@@ -1,4 +1,4 @@
-import { version as installedPdfjsVersion } from "pdfjs-dist";
+import { version as installedPdfjsVersion } from "./pdfjs";
 
 /** Lowest pdf.js version this viewer has been verified against. */
 export const EXPECTED_PDFJS_VERSION_MAJOR = 5;
