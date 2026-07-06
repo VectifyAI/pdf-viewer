@@ -97,8 +97,9 @@ from your app and point `configurePdfWorker` at the URL. Copy it from
 `pdfjs-dist/legacy/build/` (not `build/`) so the worker matches the legacy
 main-thread build this package re-exports — see [Browser support](#browser-support).
 
-Recommended: a `postinstall` script that copies the worker (plus CMaps and
-standard fonts) into your app's static directory:
+Recommended: a `postinstall` script that copies the worker (plus CMaps,
+standard fonts, and — for scanned PDFs — the wasm image decoders and ICC
+profiles) into your app's static directory:
 
 ```js
 // scripts/copy-pdfjs-assets.mjs
@@ -113,6 +114,8 @@ mkdirSync(dest, { recursive: true });
 cpSync(join(pdfjsRoot, "legacy/build/pdf.worker.min.mjs"), join(dest, "pdf.worker.min.mjs"));
 cpSync(join(pdfjsRoot, "cmaps"), join(dest, "cmaps"), { recursive: true });
 cpSync(join(pdfjsRoot, "standard_fonts"), join(dest, "standard_fonts"), { recursive: true });
+cpSync(join(pdfjsRoot, "wasm"), join(dest, "wasm"), { recursive: true }); // scanned-PDF decoders
+cpSync(join(pdfjsRoot, "iccs"), join(dest, "iccs"), { recursive: true }); // ICC color profiles
 ```
 
 ```jsonc
@@ -126,6 +129,27 @@ configurePdfWorker("/static/pdfjs/pdf.worker.min.mjs");
 
 `configurePdfWorker` is idempotent for the same URL; a different URL re-points
 pdf.js to the new worker.
+
+### Scanned PDFs (image decoders)
+
+pdf.js v5 decodes JBIG2/CCITT and JPEG2000 images — typical in scanned
+documents — via wasm, and resolves ICC color profiles over HTTP. The worker
+setting above does **not** cover these; point pdf.js at the copied `wasm/` and
+`iccs/` directories through `documentOptions` instead:
+
+```tsx
+<PdfViewer
+  url={url}
+  documentOptions={{
+    wasmUrl: "/static/pdfjs/wasm/", // JBIG2/CCITT + JPEG2000 decoders
+    iccUrl: "/static/pdfjs/iccs/",  // color-managed (CMYK/ICC) scans
+  }}
+/>
+```
+
+Both URLs need a trailing slash — pdf.js appends file names directly. Omitting
+`wasmUrl` leaves those images undecoded (they render blank) and logs a
+`Ensure that the wasmUrl API parameter is provided.` warning.
 
 ## Browser support
 
@@ -180,6 +204,7 @@ import type {
 | `highlightResetZoom`       | `boolean`                                     | `false` | Default for `ScrollToRegionOptions.resetZoom`.                              |
 | `enablePinchZoom`          | `boolean`                                     | `true`  | 2-finger touch pinch + Ctrl+wheel / trackpad pinch → `pdfViewer.updateScale`. |
 | `renderHighlight`          | `(info: HighlightRenderInfo) => ReactNode`    | —       | Replace the default highlight div. Return `null` to suppress.               |
+| `documentOptions`          | `PdfDocumentOptions`                          | —       | Options forwarded to `getDocument`. CMaps, fonts, scanned-PDF decoders (`wasmUrl`/`iccUrl`), auth headers, password. |
 | `children`                 | `ReactNode`                                   | —       | Loading slot before load; sibling of the canvas after load.                 |
 
 Mixing `currentPage` with `ref.goToPage(N)` is supported provided the parent
