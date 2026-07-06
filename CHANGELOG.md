@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.4.2...pdf-viewer-v0.5.0) (2026-07-06)
+
+
+### Features
+
+* **types:** expose wasmUrl/iccUrl on PdfDocumentOptions ([e1aee66](https://github.com/VectifyAI/pdf-viewer/commit/e1aee66e44fdeeb052bd02d46bb1691f6ab86fe8))
+* **types:** expose wasmUrl/iccUrl on PdfDocumentOptions ([a41ff9d](https://github.com/VectifyAI/pdf-viewer/commit/a41ff9d1af060d268595bf5af5fe559a17ff385a))
+
 ## [0.4.2](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.4.1...pdf-viewer-v0.4.2) (2026-06-16)
 
 
