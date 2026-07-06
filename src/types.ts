@@ -10,6 +10,9 @@ import type { NamedZoomMode } from "./context/pdf-store";
  * - CJK / non-Latin PDFs: set `cMapUrl` + `cMapPacked: true` so embedded
  *   Adobe CMap fonts resolve. Pair with `standardFontDataUrl` for PDFs
  *   that reference unembedded standard fonts.
+ * - Scanned PDFs: set `wasmUrl` (+ `iccUrl` for color-managed scans) so
+ *   pdf.js can decode JBIG2/CCITT and JPEG2000 images, which v5 moved to
+ *   wasm. Without it those images fail to decode and render blank.
  * - Authenticated endpoints: `httpHeaders` carries `Authorization` /
  *   custom headers; `withCredentials: true` opts into cookies for
  *   same-site CORS requests.
@@ -23,6 +26,19 @@ export interface PdfDocumentOptions {
   cMapPacked?: boolean;
   /** Base URL where the standard font data lives. Include the trailing slash. */
   standardFontDataUrl?: string;
+  /**
+   * Base URL where pdf.js's wasm image decoders live (JBIG2/CCITT and
+   * JPEG2000, typical in scanned PDFs). Include the trailing slash — pdf.js
+   * appends file names directly. Copy from `pdfjs-dist/wasm/`. Omitting it
+   * leaves those images undecoded (blank).
+   */
+  wasmUrl?: string;
+  /**
+   * Base URL where pdf.js's ICC color profiles live, for color-managed
+   * (CMYK/ICC) scans. Include the trailing slash. Copy from
+   * `pdfjs-dist/iccs/`.
+   */
+  iccUrl?: string;
   /** Extra HTTP headers attached to the document fetch. */
   httpHeaders?: Record<string, string>;
   /** Send cookies on cross-origin fetches. Default `false`. */
