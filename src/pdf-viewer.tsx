@@ -9,7 +9,7 @@ import {
 import { HighlightOverlay } from "./components/highlight-overlay";
 import { PdfCanvasHost } from "./components/pdf-canvas-host";
 import { PdfProvider } from "./context/pdf-context";
-import { createPdfStore } from "./context/pdf-store";
+import { createPdfStore, type LoadProgress } from "./context/pdf-store";
 import { useControlledPage } from "./hooks/use-controlled-page";
 import { useMountEffect } from "./hooks/use-mount-effect";
 import { assertBBox, bboxToPdfDestArray, bboxToViewportRect } from "./lib/coords";
@@ -23,6 +23,14 @@ import type { BBox, PdfViewerHandle, PdfViewerProps, ScrollToRegionOptions } fro
 const ROOT_BASE_CLASS = "pdfv-root";
 const CONTAINER_BASE_CLASS = "pdfv-container";
 const DEFAULT_FADE_DURATION_MS = 1000;
+// pdf.js fires `onProgress` once per network chunk — hundreds of worker
+// messages within a few milliseconds on fast connections or cache hits.
+// Each store notification forces React into a *synchronous* rerender
+// (useSyncExternalStore de-tearing), and back-to-back bursts trip React's
+// nested-update limit ("Maximum update depth exceeded"). One leading
+// notification plus a trailing flush per window is all a progress bar can
+// display anyway.
+const LOAD_PROGRESS_THROTTLE_MS = 150;
 
 // Styles are inlined so the package ships zero CSS. The class names above
 // stay as DOM hooks for consumers that prefer descendant CSS selectors.
@@ -220,6 +228,34 @@ const PdfViewerSession = forwardRef<PdfViewerHandle, PdfViewerSessionProps>(
       // restart the load (documented contract). Url changes already remount
       // via PdfViewer's `key`, which threads the new options through.
       const loadingTask = getDocument({ url, ...documentOptions });
+
+      // Leading + trailing throttle (see LOAD_PROGRESS_THROTTLE_MS): the
+      // first event lands immediately so the UI can switch off its
+      // indeterminate state, bursts collapse into one trailing flush, and
+      // settle/cleanup always sees the timer cleared.
+      let lastProgressNotifyAt = Number.NEGATIVE_INFINITY;
+      let pendingProgress: LoadProgress | null = null;
+      let progressFlushTimer: ReturnType<typeof setTimeout> | null = null;
+      const notifyProgress = (progress: LoadProgress): void => {
+        lastProgressNotifyAt = Date.now();
+        store.setLoadProgress(progress);
+      };
+      const flushPendingProgress = (): void => {
+        progressFlushTimer = null;
+        if (pendingProgress !== null) {
+          const next = pendingProgress;
+          pendingProgress = null;
+          notifyProgress(next);
+        }
+      };
+      const cancelPendingProgress = (): void => {
+        if (progressFlushTimer !== null) {
+          clearTimeout(progressFlushTimer);
+          progressFlushTimer = null;
+        }
+        pendingProgress = null;
+      };
+
       // pdf.js types `onProgress` as `Function`; assign through `unknown` so
       // we can use the concrete `{ loaded, total }` shape it actually fires.
       (
@@ -230,7 +266,19 @@ const PdfViewerSession = forwardRef<PdfViewerHandle, PdfViewerSessionProps>(
         if (cancelled) return;
         const loaded = typeof data?.loaded === "number" ? data.loaded : 0;
         const total = typeof data?.total === "number" ? data.total : 0;
-        store.setLoadProgress({ loaded, total });
+        const elapsed = Date.now() - lastProgressNotifyAt;
+        if (elapsed >= LOAD_PROGRESS_THROTTLE_MS) {
+          pendingProgress = null;
+          notifyProgress({ loaded, total });
+          return;
+        }
+        pendingProgress = { loaded, total };
+        if (progressFlushTimer === null) {
+          progressFlushTimer = setTimeout(
+            flushPendingProgress,
+            LOAD_PROGRESS_THROTTLE_MS - elapsed,
+          );
+        }
       };
 
       loadingTask.promise.then(
@@ -239,6 +287,12 @@ const PdfViewerSession = forwardRef<PdfViewerHandle, PdfViewerSessionProps>(
             doc.destroy();
             return;
           }
+          // Land the final byte count before isLoading flips so consumers
+          // never observe a stale progress value on a loaded document.
+          if (progressFlushTimer !== null) {
+            clearTimeout(progressFlushTimer);
+          }
+          flushPendingProgress();
           setPdfDocument(doc);
           store.setIsLoading(false);
           onLoadSuccessRef.current?.(doc.numPages);
@@ -247,6 +301,7 @@ const PdfViewerSession = forwardRef<PdfViewerHandle, PdfViewerSessionProps>(
           if (cancelled) {
             return;
           }
+          cancelPendingProgress();
           store.setIsLoading(false);
           onLoadErrorRef.current?.(classifyPdfError(rawError, url));
         },
@@ -254,6 +309,7 @@ const PdfViewerSession = forwardRef<PdfViewerHandle, PdfViewerSessionProps>(
 
       return () => {
         cancelled = true;
+        cancelPendingProgress();
         loadingTask.destroy().catch(() => {});
         store.setLoadProgress(null);
       };
