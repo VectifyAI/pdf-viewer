@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.5.0...pdf-viewer-v0.5.1) (2026-08-26)
+
+
+### Bug Fixes
+
+* **viewer:** throttle onProgress store notifications ([02a52ae](https://github.com/VectifyAI/pdf-viewer/commit/02a52aed1dc5a87059a4a2c4b7c8b07a053d882b))
+* **viewer:** throttle onProgress store notifications ([9f7813d](https://github.com/VectifyAI/pdf-viewer/commit/9f7813d9220f682fe24d73369cc535fd7ee5bdd1))
+
 ## [0.5.0](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.4.2...pdf-viewer-v0.5.0) (2026-07-06)
 
 
