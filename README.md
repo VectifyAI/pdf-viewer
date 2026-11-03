@@ -294,6 +294,11 @@ type BBox = [x0: number, y0: number, x1: number, y1: number];
 Rotation is delegated to pdf.js's own `viewport.convertToViewportRectangle`,
 so highlights stay stable under any rotation/scale combination.
 
+By default a bbox is in the page's stored frame, before its `/Rotate` (the
+frame OCR block bboxes use). Pass `frame: "displayed"` to `scrollToRegion` for
+a bbox measured on the page as it reads after `/Rotate` — e.g. a region picked
+on a rendered page image. The two frames are the same on unrotated pages.
+
 ### `scrollToRegion(page, bbox, options?)`
 
 Scrolls into view and renders a single overlay over the region. The viewer
@@ -311,6 +316,8 @@ interface ScrollToRegionOptions {
   topOffsetRatio?: number;
   /** Reset zoom to `1.0` before scrolling for predictable landing size. */
   resetZoom?: boolean;
+  /** `"page"` (default): bbox before `/Rotate`. `"displayed"`: bbox as the page reads after it. */
+  frame?: "page" | "displayed";
 }
 ```
 

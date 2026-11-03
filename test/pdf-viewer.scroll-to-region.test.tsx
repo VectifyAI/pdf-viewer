@@ -52,7 +52,28 @@ vi.mock("../src/lib/pdfjs", () => ({
       // Document-level `getPage` returns a `PDFPageProxy`-shaped object whose
       // only consulted field is `view` (PDF user-space bbox of the page).
       // A4 portrait matches the fake viewer's viewport so coords compose.
-      getPage: async (n: number) => ({ view: [0, 0, 595, 842], _pageNumber: n }),
+      // Page 4 carries /Rotate 90: its scale-1 viewport is 842 wide, 595 high,
+      // and pdf.js's transform for it reduces to swapping x and y.
+      getPage: async (n: number) => ({
+        view: [0, 0, 595, 842],
+        _pageNumber: n,
+        getViewport: () =>
+          n === 4
+            ? {
+                viewBox: [0, 0, 595, 842],
+                width: 842,
+                height: 595,
+                rotation: 90,
+                convertToPdfPoint: (x: number, y: number) => [y, x],
+              }
+            : {
+                viewBox: [0, 0, 595, 842],
+                width: 595,
+                height: 842,
+                rotation: 0,
+                convertToPdfPoint: (x: number, y: number) => [x, 842 - y],
+              },
+      }),
       destroy: vi.fn().mockResolvedValue(undefined),
     }),
     destroy: vi.fn().mockResolvedValue(undefined),
@@ -280,6 +301,41 @@ describe("<PdfViewer /> — scrollToRegion", () => {
     render(<PdfViewer ref={ref} url={undefined} />);
     expect(() => act(() => ref.current?.scrollToRegion(1, [0, 0, 1000, 1000]))).not.toThrow();
     expect(viewerInstances.length).toBe(0);
+  });
+
+  it('maps a frame: "displayed" bbox through the page\'s /Rotate before highlighting', async () => {
+    const ref = createRef<PdfViewerHandle>();
+    render(<PdfViewer ref={ref} url="/sample.pdf" />);
+    await waitFor(() => expect(viewerInstances.length).toBeGreaterThan(0));
+    const v = viewerInstances[0];
+    if (!v) throw new Error("expected a viewer instance");
+
+    // The displayed top-left tenth of a page turned 90 degrees clockwise is
+    // its stored bottom-left: page bbox [0, 900, 100, 1000], which the fake
+    // unrotated page view draws 757.8px down, 59.5 x 84.2px.
+    act(() => ref.current?.scrollToRegion(4, [0, 0, 100, 100], { frame: "displayed" }));
+
+    await waitFor(() => expect(document.querySelector(".pdfv-highlight")).not.toBeNull());
+    expect(v.scrollTopWrites[0]).toBeCloseTo(757.8);
+    const overlay = document.querySelector<HTMLDivElement>(".pdfv-highlight");
+    expect(parseFloat(overlay?.style.width ?? "")).toBeCloseTo(59.5);
+    expect(parseFloat(overlay?.style.height ?? "")).toBeCloseTo(84.2);
+  });
+
+  it("keeps the page frame by default, even on a rotated page", async () => {
+    const ref = createRef<PdfViewerHandle>();
+    render(<PdfViewer ref={ref} url="/sample.pdf" />);
+    await waitFor(() => expect(viewerInstances.length).toBeGreaterThan(0));
+
+    const v = viewerInstances[0];
+    if (!v) throw new Error("expected a viewer instance");
+
+    act(() => ref.current?.scrollToRegion(4, [0, 0, 100, 100]));
+
+    await waitFor(() => expect(document.querySelector(".pdfv-highlight")).not.toBeNull());
+    expect(v.scrollTopWrites[0]).toBeCloseTo(0);
+    const overlay = document.querySelector<HTMLDivElement>(".pdfv-highlight");
+    expect(parseFloat(overlay?.style.width ?? "")).toBeCloseTo(59.5);
   });
 
   it("throws synchronously on a malformed bbox", async () => {

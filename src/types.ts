@@ -311,6 +311,14 @@ export interface ScrollToRegionOptions {
   topOffsetRatio?: number;
 
   /**
+   * Which frame `bbox` is in. `"page"` (default): the page as stored, before
+   * its `/Rotate` — the frame of the block bboxes OCR writes. `"displayed"`:
+   * the page as it reads after `/Rotate`, top-left of what the user (or a
+   * model looking at a rendered page image) sees. Same on unrotated pages.
+   */
+  frame?: "page" | "displayed";
+
+  /**
    * Reset zoom to `1.0` before scrolling. Useful when the consumer wants the
    * highlight to land at a predictable visual size regardless of the user's
    * current zoom level. When `false` (default), `scrollToRegion` scrolls at

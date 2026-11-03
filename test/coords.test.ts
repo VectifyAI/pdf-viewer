@@ -5,6 +5,7 @@ import {
   assertBBox,
   bboxToPdfDestArray,
   bboxToViewportRect,
+  displayedBBoxToPageBBox,
   viewportRectToBBox,
 } from "../src/lib/coords";
 import type { BBox } from "../src/types";
@@ -363,5 +364,36 @@ describe("coords / edge cases not covered by the matrix loop", () => {
     expect(recovered[1]).toBeGreaterThanOrEqual(0);
     expect(recovered[2]).toBeLessThanOrEqual(1000);
     expect(recovered[3]).toBeLessThanOrEqual(1000);
+  });
+});
+
+describe("coords / displayedBBoxToPageBBox", () => {
+  // Closed form for a page turned clockwise by /Rotate: a displayed point
+  // (x, y) sits at page point (u, v) = rot0 (x, y), rot90 (y, 1-x),
+  // rot180 (1-x, 1-y), rot270 (1-y, x), in 0..1000 units.
+  const displayed: BBox = [100, 200, 300, 450];
+  const expected: Record<(typeof ROTATIONS)[number], BBox> = {
+    0: [100, 200, 300, 450],
+    90: [200, 700, 450, 900],
+    180: [700, 550, 900, 800],
+    270: [550, 100, 800, 300],
+  };
+
+  for (const [pageLabel, viewBox] of Object.entries(PAGE_SIZES)) {
+    for (const rotation of ROTATIONS) {
+      it(`maps the displayed frame to the page frame — ${pageLabel}, rotation ${rotation}`, () => {
+        const page = {
+          view: viewBox,
+          getViewport: ({ scale }: { scale: number }) => makeViewport({ viewBox, scale, rotation }),
+        } as unknown as PDFPageProxy;
+
+        expect(displayedBBoxToPageBBox(page, displayed)).toEqual(expected[rotation]);
+      });
+    }
+  }
+
+  it("rejects a malformed bbox before touching the page", () => {
+    const page = {} as PDFPageProxy;
+    expect(() => displayedBBoxToPageBBox(page, [300, 0, 100, 10] as BBox)).toThrow(TypeError);
   });
 });
