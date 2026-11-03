@@ -129,6 +129,24 @@ export function bboxToPdfDestArray(
 }
 
 /**
+ * A bbox in the page's **displayed** frame — top-left of the page as it reads
+ * after its `/Rotate`, the way a rendered page image shows it — to the
+ * unrotated page frame every other transform here takes. A scale-1 viewport
+ * already carries the page's rotation, so the displayed bbox is a rect on it.
+ */
+export function displayedBBoxToPageBBox(page: PDFPageProxy, bbox: BBox): BBox {
+  assertBBox(bbox);
+  const viewport = page.getViewport({ scale: 1 });
+  const [x0, y0, x1, y1] = bbox;
+  return viewportRectToBBox(viewport, {
+    left: (x0 / MAX_BBOX_COORD) * viewport.width,
+    top: (y0 / MAX_BBOX_COORD) * viewport.height,
+    width: ((x1 - x0) / MAX_BBOX_COORD) * viewport.width,
+    height: ((y1 - y0) / MAX_BBOX_COORD) * viewport.height,
+  });
+}
+
+/**
  * Inverse of {@link bboxToViewportRect}. Round-trip error is `±1` per
  * coordinate, dominated by the final `Math.round`; output is clamped to
  * `[0, 1000]` so floating-point drift can't produce an out-of-range bbox.

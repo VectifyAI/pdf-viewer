@@ -12,7 +12,12 @@ import { PdfProvider } from "./context/pdf-context";
 import { createPdfStore, type LoadProgress } from "./context/pdf-store";
 import { useControlledPage } from "./hooks/use-controlled-page";
 import { useMountEffect } from "./hooks/use-mount-effect";
-import { assertBBox, bboxToPdfDestArray, bboxToViewportRect } from "./lib/coords";
+import {
+  assertBBox,
+  bboxToPdfDestArray,
+  bboxToViewportRect,
+  displayedBBoxToPageBBox,
+} from "./lib/coords";
 import { classifyPdfError } from "./lib/errors";
 import { isDevEnv } from "./lib/is-dev-env";
 import { getDocument, type PDFDocumentProxy } from "./lib/pdfjs";
@@ -380,6 +385,7 @@ const PdfViewerSession = forwardRef<PdfViewerHandle, PdfViewerSessionProps>(
             viewer,
             page,
             bbox,
+            options?.frame ?? "page",
             topOffset,
             fadeDurationMs,
             setHighlight,
@@ -488,7 +494,8 @@ const PdfViewerSession = forwardRef<PdfViewerHandle, PdfViewerSessionProps>(
 function scrollToRegionImpl(
   viewer: PDFViewer,
   page: number,
-  bbox: BBox,
+  requestedBbox: BBox,
+  frame: "page" | "displayed",
   topOffset: number,
   fadeDurationMs: number,
   setHighlight: (h: HighlightState | null) => void,
@@ -503,6 +510,10 @@ function scrollToRegionImpl(
       if (!isCurrent()) {
         return;
       }
+      // Rotation is only known once the page loads; from here on the bbox is
+      // in the page frame, as the highlight overlay draws it.
+      const bbox =
+        frame === "displayed" ? displayedBBoxToPageBBox(pdfPage, requestedBbox) : requestedBbox;
       // Precise path uses live DOM; fall back to pdf.js when the page view
       // isn't ready yet.
       const scrolled = scrollBboxToOffset(viewer, page, bbox, topOffset);
