@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.5.1...pdf-viewer-v0.6.0) (2026-11-03)
+
+
+### Features
+
+* **viewer:** scrollToRegion takes a bbox in the displayed frame ([bcf5021](https://github.com/VectifyAI/pdf-viewer/commit/bcf5021c606587d96fb65d11a47f28a892ae1f11))
+* **viewer:** scrollToRegion takes a bbox in the displayed frame with frame: "displayed" ([515521e](https://github.com/VectifyAI/pdf-viewer/commit/515521ebcf3529106a2b32e570009b49ed0c26c7))
+
 ## [0.5.1](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.5.0...pdf-viewer-v0.5.1) (2026-08-26)
 
 
