@@ -298,6 +298,8 @@ By default a bbox is in the page's stored frame, before its `/Rotate` (the
 frame OCR block bboxes use). Pass `frame: "displayed"` to `scrollToRegion` for
 a bbox measured on the page as it reads after `/Rotate` — e.g. a region picked
 on a rendered page image. The two frames are the same on unrotated pages.
+Only the PDF's own `/Rotate` counts, not the viewer's `setRotation`, which the
+highlight follows on its own in either frame.
 
 ### `scrollToRegion(page, bbox, options?)`
 

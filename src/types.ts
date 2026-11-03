@@ -315,6 +315,8 @@ export interface ScrollToRegionOptions {
    * its `/Rotate` — the frame of the block bboxes OCR writes. `"displayed"`:
    * the page as it reads after `/Rotate`, top-left of what the user (or a
    * model looking at a rendered page image) sees. Same on unrotated pages.
+   * Only the PDF's own `/Rotate` counts, never the viewer's `setRotation`:
+   * the highlight follows that on its own either way.
    */
   frame?: "page" | "displayed";
 
