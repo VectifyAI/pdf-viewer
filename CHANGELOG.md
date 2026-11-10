@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.6.0...pdf-viewer-v0.7.0) (2026-11-10)
+
+
+### Features
+
+* **viewer:** scrollToRegion zooms to a region too small to see with fit ([02bbd76](https://github.com/VectifyAI/pdf-viewer/commit/02bbd76ebf9aac71e627d397f1b0e02c5d0cae2c))
+* **viewer:** scrollToRegion zooms to a region too small to see with fit ([a1b1a9e](https://github.com/VectifyAI/pdf-viewer/commit/a1b1a9ee0bcc28b7c803c816983d6ebe2de640ac))
+
 ## [0.6.0](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.5.1...pdf-viewer-v0.6.0) (2026-11-03)
 
 
