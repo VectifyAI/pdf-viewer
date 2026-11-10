@@ -19,6 +19,7 @@ import {
   displayedBBoxToPageBBox,
 } from "./lib/coords";
 import { classifyPdfError } from "./lib/errors";
+import { fitRegionScale, type ResolvedFit, resolveFit } from "./lib/fit";
 import { isDevEnv } from "./lib/is-dev-env";
 import { getDocument, type PDFDocumentProxy } from "./lib/pdfjs";
 import type { PDFViewer } from "./lib/pdfjs-viewer";
@@ -386,6 +387,7 @@ const PdfViewerSession = forwardRef<PdfViewerHandle, PdfViewerSessionProps>(
             page,
             bbox,
             options?.frame ?? "page",
+            resolveFit(options?.fit),
             topOffset,
             fadeDurationMs,
             setHighlight,
@@ -496,6 +498,7 @@ function scrollToRegionImpl(
   page: number,
   requestedBbox: BBox,
   frame: "page" | "displayed",
+  fit: ResolvedFit | null,
   topOffset: number,
   fadeDurationMs: number,
   setHighlight: (h: HighlightState | null) => void,
@@ -515,8 +518,10 @@ function scrollToRegionImpl(
       const bbox =
         frame === "displayed" ? displayedBBoxToPageBBox(pdfPage, requestedBbox) : requestedBbox;
       // Precise path uses live DOM; fall back to pdf.js when the page view
-      // isn't ready yet.
-      const scrolled = scrollBboxToOffset(viewer, page, bbox, topOffset);
+      // isn't ready yet (no fit then: the region's size is unknown).
+      const scrolled =
+        (fit !== null && zoomToRegion(viewer, page, bbox, fit)) ||
+        scrollBboxToOffset(viewer, page, bbox, topOffset);
       if (!scrolled) {
         const destArray = bboxToPdfDestArray(pdfPage, bbox);
         viewer.scrollPageIntoView({
@@ -536,6 +541,60 @@ function scrollToRegionImpl(
       }
     },
   );
+}
+
+/**
+ * Zoom so a region too small to see fills the viewport (see `fitRegionScale`)
+ * and center it both ways. `false` when it does not zoom, so the caller
+ * scrolls as usual. The scale setter re-lays the pages out synchronously, so
+ * the page view's viewport is re-read after it.
+ */
+function zoomToRegion(viewer: PDFViewer, page: number, bbox: BBox, fit: ResolvedFit): boolean {
+  const container = viewer.container;
+  const before = pageViewOf(viewer, page);
+  if (!before || !container) {
+    return false;
+  }
+  const scale = fitRegionScale(
+    bboxToViewportRect(before.viewport, bbox),
+    { width: container.clientWidth, height: container.clientHeight },
+    viewer.currentScale,
+    fit,
+  );
+  if (scale === null) {
+    return false;
+  }
+  viewer.currentScale = scale;
+  const after = pageViewOf(viewer, page);
+  if (!after) {
+    return true;
+  }
+  const rect = bboxToViewportRect(after.viewport, bbox);
+  const containerRect = container.getBoundingClientRect();
+  const pageRect = after.div.getBoundingClientRect();
+  const pageLeft = container.scrollLeft + (pageRect.left - containerRect.left);
+  const pageTop = container.scrollTop + (pageRect.top - containerRect.top);
+  container.scrollLeft = Math.max(
+    0,
+    pageLeft + rect.left + rect.width / 2 - container.clientWidth / 2,
+  );
+  container.scrollTop = Math.max(
+    0,
+    pageTop + rect.top + rect.height / 2 - container.clientHeight / 2,
+  );
+  return true;
+}
+
+function pageViewOf(
+  viewer: PDFViewer,
+  page: number,
+): { div: HTMLElement; viewport: import("./lib/pdfjs").PageViewport } | null {
+  const pageView = viewer.getPageView(page - 1) as
+    | { div?: HTMLElement; viewport?: import("./lib/pdfjs").PageViewport }
+    | undefined;
+  return pageView?.div && pageView.viewport
+    ? { div: pageView.div, viewport: pageView.viewport }
+    : null;
 }
 
 function scrollBboxToOffset(

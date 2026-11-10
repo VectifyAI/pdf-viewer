@@ -286,6 +286,16 @@ export interface PdfViewerHandle {
   setZoomMode: (mode: NamedZoomMode) => void;
 }
 
+/** How {@link ScrollToRegionOptions.fit} zooms to a small region. */
+export interface ScrollToRegionFit {
+  /** Zoom only when the region's shorter side is under this many CSS px. Default: `48`. */
+  minSidePx?: number;
+  /** Share of the viewport the region fills after zooming, each way. Default: `0.5`. */
+  fill?: number;
+  /** Highest scale the fit zooms to (`1` = 100%). Default: `4`. */
+  maxScale?: number;
+}
+
 export interface ScrollToRegionOptions {
   /**
    * Fade after N ms. `undefined` (default) or `0` disables auto-fade —
@@ -319,6 +329,15 @@ export interface ScrollToRegionOptions {
    * the highlight follows that on its own either way.
    */
   frame?: "page" | "displayed";
+
+  /**
+   * Zoom in when the region is too small to see at the current zoom: its
+   * shorter side under `minSidePx`, as a small label on a large drawing
+   * is at page width. The viewer then zooms so the region fills `fill` of the
+   * viewport each way (up to `maxScale`) and centers it. `true` uses the
+   * defaults; off (default) keeps the current zoom and scrolls vertically.
+   */
+  fit?: boolean | ScrollToRegionFit;
 
   /**
    * Reset zoom to `1.0` before scrolling. Useful when the consumer wants the

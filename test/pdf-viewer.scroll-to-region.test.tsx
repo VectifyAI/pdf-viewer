@@ -33,6 +33,8 @@ interface ViewerArgs {
 interface FakeViewer {
   scrollCalls: ViewerArgs[];
   scrollTopWrites: number[];
+  scrollLeftWrites: number[];
+  currentScale: number;
   pageViewMissing: boolean;
   container: HTMLDivElement;
 }
@@ -116,6 +118,9 @@ vi.mock("../src/lib/pdfjs-viewer", () => {
     scrollCalls: ViewerArgs[] = [];
     /** Every `container.scrollTop = N` write performed by the viewer impl. */
     scrollTopWrites: number[] = [];
+    scrollLeftWrites: number[] = [];
+    /** The page views below scale with it, as pdf.js re-lays pages out on write. */
+    currentScale = 1;
     /**
      * When true, `getPageView` returns `undefined` to force the fallback
      * `scrollPageIntoView` path. Individual tests flip this before calling
@@ -149,6 +154,19 @@ vi.mock("../src/lib/pdfjs-viewer", () => {
         configurable: true,
         get: () => 600,
       });
+      Object.defineProperty(this.container, "clientWidth", {
+        configurable: true,
+        get: () => 400,
+      });
+      let scrollLeft = 0;
+      Object.defineProperty(this.container, "scrollLeft", {
+        configurable: true,
+        get: () => scrollLeft,
+        set: (next: number) => {
+          scrollLeft = next;
+          this.scrollLeftWrites.push(next);
+        },
+      });
       viewerInstances.push(this as never);
     }
 
@@ -178,21 +196,22 @@ vi.mock("../src/lib/pdfjs-viewer", () => {
         this.pageDivs.set(idx, div);
         this.viewer.appendChild(div);
       }
+      const s = this.currentScale;
       const viewport = {
         viewBox: [0, 0, 595, 842],
-        width: 595,
-        height: 842,
+        width: 595 * s,
+        height: 842 * s,
         rotation: 0,
-        scale: 1,
+        scale: s,
         convertToViewportRectangle: (r: number[]) => [
-          r[0] ?? 0,
+          (r[0] ?? 0) * s,
           // pdfjs flips Y in the default viewport — mirror that so the
           // overlay's `top` ends up positive instead of off-page.
-          842 - (r[1] ?? 0),
-          r[2] ?? 0,
-          842 - (r[3] ?? 0),
+          (842 - (r[1] ?? 0)) * s,
+          (r[2] ?? 0) * s,
+          (842 - (r[3] ?? 0)) * s,
         ],
-        convertToPdfPoint: (x: number, y: number) => [x, 842 - y],
+        convertToPdfPoint: (x: number, y: number) => [x / s, 842 - y / s],
       };
       return { div, viewport };
     }
@@ -320,6 +339,38 @@ describe("<PdfViewer /> — scrollToRegion", () => {
     const overlay = document.querySelector<HTMLDivElement>(".pdfv-highlight");
     expect(parseFloat(overlay?.style.width ?? "")).toBeCloseTo(59.5);
     expect(parseFloat(overlay?.style.height ?? "")).toBeCloseTo(84.2);
+  });
+
+  it("with fit, zooms a region too small to see and centers it both ways", async () => {
+    const ref = createRef<PdfViewerHandle>();
+    render(<PdfViewer ref={ref} url="/sample.pdf" />);
+    await waitFor(() => expect(viewerInstances.length).toBeGreaterThan(0));
+    const v = viewerInstances[0];
+    if (!v) throw new Error("expected a viewer instance");
+
+    // 11.9 x 8.42 px at 100%: half the 400px-wide viewport is 16.8x, capped at 4x.
+    act(() => ref.current?.scrollToRegion(1, [500, 500, 520, 510], { fit: true }));
+
+    await waitFor(() => expect(v.scrollLeftWrites.length).toBe(1));
+    expect(v.currentScale).toBe(4);
+    // At 4x the region is 47.6 x 33.68 px at (1190, 1684); centered in 400 x 600.
+    expect(v.scrollLeftWrites[0]).toBeCloseTo(1190 + 23.8 - 200);
+    expect(v.scrollTopWrites.at(-1)).toBeCloseTo(1684 + 16.84 - 300);
+    expect(v.scrollCalls.length).toBe(0);
+  });
+
+  it("with fit, leaves the zoom alone when the region is big enough", async () => {
+    const ref = createRef<PdfViewerHandle>();
+    render(<PdfViewer ref={ref} url="/sample.pdf" />);
+    await waitFor(() => expect(viewerInstances.length).toBeGreaterThan(0));
+    const v = viewerInstances[0];
+    if (!v) throw new Error("expected a viewer instance");
+
+    act(() => ref.current?.scrollToRegion(1, [100, 100, 600, 300], { fit: true }));
+
+    await waitFor(() => expect(v.scrollTopWrites.length).toBeGreaterThanOrEqual(1));
+    expect(v.currentScale).toBe(1);
+    expect(v.scrollLeftWrites).toEqual([]);
   });
 
   it("keeps the page frame by default, even on a rotated page", async () => {

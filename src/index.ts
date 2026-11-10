@@ -34,5 +34,6 @@ export type {
   PdfViewerHandle,
   PdfViewerOptions,
   PdfViewerProps,
+  ScrollToRegionFit,
   ScrollToRegionOptions,
 } from "./types";
