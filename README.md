@@ -320,8 +320,16 @@ interface ScrollToRegionOptions {
   resetZoom?: boolean;
   /** `"page"` (default): bbox before `/Rotate`. `"displayed"`: bbox as the page reads after it. */
   frame?: "page" | "displayed";
+  /** Zoom in and center a region too small to see; `true` for the defaults. */
+  fit?: boolean | { minSidePx?: number; fill?: number; maxScale?: number };
 }
 ```
+
+With `fit`, a region whose shorter side is under `minSidePx` (default 48 CSS
+px) at the current zoom, such as a small label on a large drawing at page
+width, is zoomed to fill `fill` (default half) of the viewport each way, up to
+`maxScale` (default 4), and centered both ways. Larger regions scroll as
+without it. pdf.js renders the zoomed area sharply through its detail canvas.
 
 Unspecified fields fall back to the matching `<PdfViewer highlight…>` prop,
 then the built-in default. Vertical anchor is the bbox midpoint so the
