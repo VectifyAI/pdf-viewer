@@ -21,6 +21,7 @@ import {
 import { classifyPdfError } from "./lib/errors";
 import { fitRegionScale, type ResolvedFit, resolveFit } from "./lib/fit";
 import { isDevEnv } from "./lib/is-dev-env";
+import { pageOffsetIn } from "./lib/page-offset";
 import { getDocument, type PDFDocumentProxy } from "./lib/pdfjs";
 import type { PDFViewer } from "./lib/pdfjs-viewer";
 import { checkPdfjsVersion } from "./lib/version";
@@ -570,17 +571,14 @@ function zoomToRegion(viewer: PDFViewer, page: number, bbox: BBox, fit: Resolved
     return true;
   }
   const rect = bboxToViewportRect(after.viewport, bbox);
-  const containerRect = container.getBoundingClientRect();
-  const pageRect = after.div.getBoundingClientRect();
-  const pageLeft = container.scrollLeft + (pageRect.left - containerRect.left);
-  const pageTop = container.scrollTop + (pageRect.top - containerRect.top);
+  const offset = pageOffsetIn(container, after.div);
   container.scrollLeft = Math.max(
     0,
-    pageLeft + rect.left + rect.width / 2 - container.clientWidth / 2,
+    offset.left + rect.left + rect.width / 2 - container.clientWidth / 2,
   );
   container.scrollTop = Math.max(
     0,
-    pageTop + rect.top + rect.height / 2 - container.clientHeight / 2,
+    offset.top + rect.top + rect.height / 2 - container.clientHeight / 2,
   );
   return true;
 }
@@ -613,10 +611,7 @@ function scrollBboxToOffset(
     return false;
   }
   const bboxRect = bboxToViewportRect(pageViewport, bbox);
-  const containerRect = container.getBoundingClientRect();
-  const pageRect = pageDiv.getBoundingClientRect();
-  const pageContentTop = container.scrollTop + (pageRect.top - containerRect.top);
-  const target = Math.max(0, pageContentTop + bboxRect.top - topOffset);
+  const target = Math.max(0, pageOffsetIn(container, pageDiv).top + bboxRect.top - topOffset);
   container.scrollTop = target;
   return true;
 }

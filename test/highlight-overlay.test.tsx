@@ -147,6 +147,46 @@ describe("<HighlightOverlay />", () => {
     expect(overlay?.style.height).toBe("200px");
   });
 
+  it("starts inside the page's border", () => {
+    const viewer = makeViewer({ viewport: makeIdentityViewport() });
+    // jsdom has no layout, so the border pdf.js gives a page is given here.
+    Object.defineProperties(viewer.pageDiv, {
+      clientLeft: { value: 9 },
+      clientTop: { value: 9 },
+    });
+    render(<HighlightOverlay pdfViewer={viewer} page={1} bbox={[100, 200, 300, 400]} />);
+    const overlay = viewer.container.querySelector<HTMLDivElement>(".pdfv-highlight");
+    expect(overlay?.style.left).toBe("109px");
+    expect(overlay?.style.top).toBe("209px");
+    expect(overlay?.style.width).toBe("200px");
+  });
+
+  it("follows its page when the container is resized at the same scale", () => {
+    const resized: Array<() => void> = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const viewer = makeViewer({ viewport: makeIdentityViewport() });
+      render(<HighlightOverlay pdfViewer={viewer} page={1} bbox={[100, 200, 300, 400]} />);
+      viewer.pageDiv.getBoundingClientRect = () => new DOMRect(50, 0, 1000, 1000);
+      act(() => {
+        for (const callback of resized) callback();
+      });
+      const overlay = viewer.container.querySelector<HTMLDivElement>(".pdfv-highlight");
+      expect(overlay?.style.left).toBe("150px");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("tags the overlay with data-pdfv-highlight-page", () => {
     const viewer = makeViewer({ viewport: makeIdentityViewport() });
     render(<HighlightOverlay pdfViewer={viewer} page={7} bbox={[0, 0, 1000, 1000]} />);
