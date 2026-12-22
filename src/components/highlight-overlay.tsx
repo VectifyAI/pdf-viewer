@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 import { useExternalEffect } from "../hooks/use-external-effect";
 import { bboxToViewportRect } from "../lib/coords";
+import { pageOffsetIn } from "../lib/page-offset";
 import type { PageViewport } from "../lib/pdfjs";
 import type { PDFViewer } from "../lib/pdfjs-viewer";
 import type { BBox, HighlightRenderInfo } from "../types";
@@ -83,10 +84,21 @@ export function HighlightOverlay({
     eventBus.on("scalechanging", handleViewportChange);
     eventBus.on("rotationchanging", handleViewportChange);
 
+    // Pages also move without an event: a centred page when the container's
+    // width changes but the scale does not, and the pages below one whose real
+    // size replaces the size of page 1 that pdf.js assumed.
+    const resizeObserver = new ResizeObserver(refresh);
+    for (const element of [pdfViewer.container, pdfViewer.viewer]) {
+      if (element) {
+        resizeObserver.observe(element);
+      }
+    }
+
     return () => {
       eventBus.off("pagerendered", handlePageRendered);
       eventBus.off("scalechanging", handleViewportChange);
       eventBus.off("rotationchanging", handleViewportChange);
+      resizeObserver.disconnect();
     };
   }, [pdfViewer, page]);
 
@@ -174,14 +186,11 @@ function readPageSnapshot(pdfViewer: PDFViewer, page: number): OverlaySnapshot |
  */
 function computePlacement(snapshot: OverlaySnapshot, bbox: BBox): OverlayPlacement {
   const { pageContainer, portalTarget, viewport } = snapshot;
-  const containerRect = portalTarget.getBoundingClientRect();
-  const pageRect = pageContainer.getBoundingClientRect();
+  const page = pageOffsetIn(portalTarget, pageContainer);
   const rect = bboxToViewportRect(viewport, bbox);
-  const pageOffsetLeft = pageRect.left - containerRect.left + portalTarget.scrollLeft;
-  const pageOffsetTop = pageRect.top - containerRect.top + portalTarget.scrollTop;
   return {
-    left: pageOffsetLeft + rect.left,
-    top: pageOffsetTop + rect.top,
+    left: page.left + rect.left,
+    top: page.top + rect.top,
     width: rect.width,
     height: rect.height,
   };
