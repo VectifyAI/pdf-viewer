@@ -333,7 +333,10 @@ export function PdfCanvasHost({
       activePan?.cleanup();
       pinchAbortController.abort();
       touchManager?.destroy();
-      pdfViewer.cleanup();
+      // Takes the pages out, and keeps a document still being set up from adding them later.
+      // `cleanup()` does neither: under StrictMode the next mount's pages would follow this one's,
+      // which nothing renders any more. The public .d.ts leaves out that it takes null.
+      (pdfViewer.setDocument as (document: PDFDocumentProxy | null) => void).call(pdfViewer, null);
       lifecycleController.abort();
     };
   });
