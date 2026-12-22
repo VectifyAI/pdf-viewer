@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.2](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.7.1...pdf-viewer-v0.7.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **highlight:** start the highlight inside the page's border ([e5d09d3](https://github.com/VectifyAI/pdf-viewer/commit/e5d09d3f943591b2786fd47cbdcbeaf6a8670214))
+* **highlight:** start the highlight inside the page's border ([ece6f25](https://github.com/VectifyAI/pdf-viewer/commit/ece6f25f670c4083a504906e7e0d1b25e5749cc3))
+
 ## [0.7.1](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.7.0...pdf-viewer-v0.7.1) (2026-12-22)
 
 
