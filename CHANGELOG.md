@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.1](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.7.0...pdf-viewer-v0.7.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **viewer:** take the pages out when the viewer unmounts ([957c9a6](https://github.com/VectifyAI/pdf-viewer/commit/957c9a6be236ccfa04ffc4c4ac8fa3fc8d2f324a))
+* **viewer:** take the pages out when the viewer unmounts ([d5bb687](https://github.com/VectifyAI/pdf-viewer/commit/d5bb687e96882dc57f5452752af9346fb57ce41b))
+
 ## [0.7.0](https://github.com/VectifyAI/pdf-viewer/compare/pdf-viewer-v0.6.0...pdf-viewer-v0.7.0) (2026-11-10)
 
 
